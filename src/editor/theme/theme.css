@@ -1,0 +1,940 @@
+/* ==========================================================================
+   VOXL STUDIO — Central Design System & Theme Engine (src/editor/theme/theme.css)
+   100% Zero External Dependencies · GPU-Composited · Dark Industrial Hardware
+   ========================================================================== */
+
+:root {
+  /* Core Studio Backgrounds */
+  --vx-bg-canvas: #121417;
+  --vx-bg-panel: #1a1d24;
+  --vx-bg-elevated: #222630;
+  --vx-bg-hover: #2a303c;
+  --vx-bg-recessed: #101217;
+
+  /* Borders & Dividers */
+  --vx-border-subtle: #2a2f3a;
+  --vx-border-strong: #3b4252;
+
+  /* Brand Accent & Semantic Tints */
+  --vx-accent-amber: #f59e0b;
+  --vx-accent-amber-bright: #fbbf24;
+  --vx-accent-amber-dim: rgba(245, 158, 11, 0.16);
+  --vx-accent-cyan: #06b6d4;
+  --vx-accent-crimson: #f43f5e;
+  --vx-accent-emerald: #10b981;
+
+  /* Typography */
+  --vx-text-primary: #f1f5f9;
+  --vx-text-secondary: #cbd5e1;
+  --vx-text-muted: #94a3b8;
+  --vx-font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --vx-font-mono: ui-monospace, 'Cascadia Code', 'Fira Code', Consolas, monospace;
+
+  /* Scratch Block Surface Tokens (Matte Charcoal + Flat Colored Strokes, Zero Glow) */
+  --vx-block-fill: #181b22;
+  --vx-block-fill-hover: #20242e;
+  --vx-block-socket-fill: #101217;
+  --vx-block-socket-stroke: #2a2f3a;
+
+  /* Motion & Radii */
+  --vx-radius-sm: 4px;
+  --vx-radius-md: 6px;
+  --vx-radius-lg: 8px;
+  --vx-ease-ui: cubic-bezier(0.16, 1, 0.3, 1);
+  --vx-beam-duration: 3.5s;
+}
+
+/* Native CSS Houdini angle property for GPU-composited rotating perimeter beam */
+@property --vx-beam-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes vx-beam-spin {
+  from {
+    --vx-beam-angle: 0deg;
+  }
+  to {
+    --vx-beam-angle: 360deg;
+  }
+}
+
+/* ==========================================================================
+   Industrial Dark Scrollbars & Dot-Grid Canvas Pattern
+   ========================================================================== */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--vx-border-strong) var(--vx-bg-canvas);
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--vx-bg-canvas);
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--vx-border-subtle);
+  border-radius: 4px;
+  border: 1px solid var(--vx-bg-canvas);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--vx-border-strong);
+}
+
+.vx-dot-grid {
+  background-color: var(--vx-bg-canvas);
+  background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.vx-mono {
+  font-family: var(--vx-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   Action Buttons — Standard Flat & Subtle Spinning Conic Border CTA
+   ========================================================================== */
+
+.vx-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 32px;
+  padding: 0.38rem 0.82rem;
+  font-family: var(--vx-font-sans);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--vx-text-primary);
+  background-color: var(--vx-bg-elevated);
+  border: 1px solid var(--vx-border-subtle);
+  border-radius: var(--vx-radius-sm);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 140ms var(--vx-ease-ui), border-color 140ms var(--vx-ease-ui),
+    color 140ms var(--vx-ease-ui), transform 120ms var(--vx-ease-ui);
+}
+
+.vx-btn:hover:not(:disabled) {
+  background-color: var(--vx-bg-hover);
+  border-color: var(--vx-border-strong);
+  color: #ffffff;
+}
+
+.vx-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.vx-btn:focus-visible {
+  outline: 2px solid var(--vx-accent-amber);
+  outline-offset: 2px;
+}
+
+.vx-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.vx-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.vx-btn-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/*
+ * High-Priority Action Button — Refined Spinning Conic Border Beam
+ * Used exclusively on PLAY LEVEL, EXPORT GAME, and COMPILE & RUN.
+ * Pure GPU-composited @property animation with restrained low-emissive aura.
+ */
+.vx-btn-spin {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--vx-bg-panel);
+  border: 1px solid rgba(245, 158, 11, 0.24);
+  color: var(--vx-text-primary);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.18);
+  will-change: transform;
+}
+
+.vx-btn-spin::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: 1;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--vx-beam-angle),
+    transparent 65%,
+    rgba(245, 158, 11, 0.35) 85%,
+    #fbbf24 96%,
+    transparent 100%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+  animation: vx-beam-spin var(--vx-beam-duration) linear infinite;
+}
+
+.vx-btn-spin:hover:not(:disabled) {
+  background-color: var(--vx-bg-elevated);
+  border-color: rgba(245, 158, 11, 0.45);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.24);
+}
+
+.vx-btn-spin:hover:not(:disabled)::before {
+  animation-duration: 2.1s;
+}
+
+/* Filled amber variant for primary Play CTA with subtle luminous perimeter sweep */
+.vx-btn-spin.vx-btn-spin-amber {
+  background-color: #201c15;
+  color: #fde68a;
+}
+
+.vx-btn-spin.vx-btn-spin-amber:hover:not(:disabled) {
+  background-color: #292217;
+  color: #ffffff;
+}
+
+/* Zero-GPU pause during fullscreen gameplay or reduced-motion preference */
+[data-playing='true'] .vx-btn-spin::before,
+.vx-btn-spin[data-playing='true']::before {
+  animation-play-state: paused !important;
+  opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vx-btn-spin::before {
+    animation: none !important;
+    background: rgba(245, 158, 11, 0.55);
+  }
+}
+
+/* ==========================================================================
+   VoxUI Reusable Zero-Dependency Widgets
+   ========================================================================== */
+
+/* 1. Slider (Amber Fill Track + Monospace Numeric Readout/Input) */
+.vx-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  font-family: var(--vx-font-sans);
+}
+
+.vx-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.vx-slider-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--vx-text-muted);
+}
+
+.vx-slider-num-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+}
+
+.vx-slider-num {
+  width: 64px;
+  padding: 0.18rem 0.38rem;
+  font-family: var(--vx-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+  color: var(--vx-text-primary);
+  background-color: var(--vx-bg-elevated);
+  border: 1px solid var(--vx-border-subtle);
+  border-radius: var(--vx-radius-sm);
+  outline: none;
+}
+
+.vx-slider-num:focus {
+  border-color: var(--vx-accent-amber);
+}
+
+.vx-slider-unit {
+  font-family: var(--vx-font-mono);
+  font-size: 10px;
+  color: var(--vx-text-muted);
+}
+
+.vx-slider-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--vx-accent-amber) 0%,
+    var(--vx-accent-amber) var(--vx-pct, 50%),
+    var(--vx-bg-elevated) var(--vx-pct, 50%),
+    var(--vx-bg-elevated) 100%
+  );
+  border: 1px solid var(--vx-border-subtle);
+  cursor: pointer;
+  outline: none;
+}
+
+.vx-slider-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  background: var(--vx-text-primary);
+  border: 1.5px solid var(--vx-accent-amber);
+  cursor: ew-resize;
+  transition: transform 120ms var(--vx-ease-ui);
+}
+
+.vx-slider-range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+.vx-slider-range::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  background: var(--vx-text-primary);
+  border: 1.5px solid var(--vx-accent-amber);
+  cursor: ew-resize;
+}
+
+/* 2. Toggle Switch (Industrial Pill Track + Amber Active Thumb) */
+.vx-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 28px;
+  font-family: var(--vx-font-sans);
+  cursor: pointer;
+  user-select: none;
+}
+
+.vx-toggle-label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--vx-text-primary);
+}
+
+.vx-toggle-track {
+  position: relative;
+  width: 38px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  background-color: var(--vx-bg-elevated);
+  border: 1px solid var(--vx-border-subtle);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 140ms var(--vx-ease-ui), border-color 140ms var(--vx-ease-ui);
+}
+
+.vx-toggle-track:focus-visible {
+  outline: 2px solid var(--vx-accent-amber);
+  outline-offset: 2px;
+}
+
+.vx-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background-color: var(--vx-text-muted);
+  transform: translate3d(0, 0, 0);
+  transition: transform 160ms var(--vx-ease-ui), background-color 140ms var(--vx-ease-ui);
+}
+
+.vx-toggle-track[aria-checked='true'] {
+  background-color: var(--vx-accent-amber-dim);
+  border-color: var(--vx-accent-amber);
+}
+
+.vx-toggle-track[aria-checked='true'] .vx-toggle-thumb {
+  background-color: var(--vx-accent-amber);
+  transform: translate3d(18px, 0, 0);
+}
+
+/* 3. Number Scrubber (Blender-style drag-to-scrub numeric input + - / + steppers) */
+.vx-scrubber {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  font-family: var(--vx-font-sans);
+}
+
+.vx-scrubber-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--vx-text-muted);
+  cursor: ew-resize;
+  user-select: none;
+}
+
+.vx-scrubber-box {
+  display: inline-flex;
+  align-items: stretch;
+  height: 28px;
+  background-color: var(--vx-bg-elevated);
+  border: 1px solid var(--vx-border-subtle);
+  border-radius: var(--vx-radius-sm);
+  overflow: hidden;
+  transition: border-color 140ms var(--vx-ease-ui);
+}
+
+.vx-scrubber-box:focus-within,
+.vx-scrubber-box.scrubbing {
+  border-color: var(--vx-accent-amber);
+}
+
+.vx-scrubber-step {
+  width: 24px;
+  border: none;
+  background-color: transparent;
+  color: var(--vx-text-muted);
+  font-family: var(--vx-font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 120ms var(--vx-ease-ui), color 120ms var(--vx-ease-ui);
+}
+
+.vx-scrubber-step:hover {
+  background-color: var(--vx-bg-hover);
+  color: var(--vx-accent-amber);
+}
+
+.vx-scrubber-input {
+  width: 72px;
+  border: none;
+  border-left: 1px solid var(--vx-border-subtle);
+  border-right: 1px solid var(--vx-border-subtle);
+  background-color: transparent;
+  color: var(--vx-text-primary);
+  font-family: var(--vx-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+  cursor: ew-resize;
+  outline: none;
+}
+
+.vx-scrubber-input:focus {
+  cursor: text;
+  background-color: var(--vx-bg-recessed);
+}
+
+/* 4. Telemetry Strip (Compact Monospace Readouts: FPS, Draw Calls, Voxels, RAM) */
+.vx-telemetry-strip {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.vx-telemetry-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 26px;
+  padding: 0 0.55rem;
+  background-color: var(--vx-bg-elevated);
+  border: 1px solid var(--vx-border-subtle);
+  border-radius: var(--vx-radius-sm);
+  font-family: var(--vx-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  line-height: 1;
+}
+
+.vx-telemetry-key {
+  color: var(--vx-text-muted);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.vx-telemetry-val {
+  color: var(--vx-text-primary);
+  font-weight: 700;
+}
+
+.vx-telemetry-val.amber {
+  color: var(--vx-accent-amber);
+}
+
+/* 5. Hover Dock (42px Slim Rail -> GPU translate3d Slide Drawer Over Canvas) */
+.vx-hover-dock {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  background-color: rgba(26, 29, 36, 0.96);
+  border: 1px solid var(--vx-border-subtle);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  transition: transform 200ms var(--vx-ease-ui);
+  will-change: transform;
+  pointer-events: auto;
+}
+
+.vx-hover-dock--left {
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 262px;
+  flex-direction: row-reverse;
+  border-left: none;
+  border-top: none;
+  border-bottom: none;
+  transform: translate3d(-220px, 0, 0);
+}
+
+.vx-hover-dock--left:hover,
+.vx-hover-dock--left.pinned {
+  transform: translate3d(0, 0, 0);
+}
+
+.vx-hover-dock--right {
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 282px;
+  flex-direction: row;
+  border-right: none;
+  border-top: none;
+  border-bottom: none;
+  transform: translate3d(240px, 0, 0);
+}
+
+.vx-hover-dock--right:hover,
+.vx-hover-dock--right.pinned {
+  transform: translate3d(0, 0, 0);
+}
+
+.vx-hover-dock--bottom {
+  left: 56px;
+  right: 56px;
+  bottom: 0;
+  height: 184px;
+  flex-direction: column;
+  border-bottom: none;
+  border-radius: var(--vx-radius-md) var(--vx-radius-md) 0 0;
+  transform: translate3d(0, 142px, 0);
+}
+
+.vx-hover-dock--bottom:hover,
+.vx-hover-dock--bottom.pinned {
+  transform: translate3d(0, 0, 0);
+}
+
+.vx-dock-rail {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.35rem;
+  padding: 0.45rem 0.35rem;
+  background-color: var(--vx-bg-panel);
+  flex-shrink: 0;
+}
+
+.vx-hover-dock--left .vx-dock-rail,
+.vx-hover-dock--right .vx-dock-rail {
+  width: 42px;
+  flex-direction: column;
+}
+
+.vx-hover-dock--left .vx-dock-rail {
+  border-left: 1px solid var(--vx-border-subtle);
+}
+
+.vx-hover-dock--right .vx-dock-rail {
+  border-right: 1px solid var(--vx-border-subtle);
+}
+
+.vx-hover-dock--bottom .vx-dock-rail {
+  height: 42px;
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid var(--vx-border-subtle);
+}
+
+.vx-dock-rail-btn {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--vx-radius-sm);
+  color: var(--vx-text-muted);
+  cursor: pointer;
+  transition: background-color 140ms var(--vx-ease-ui), color 140ms var(--vx-ease-ui),
+    border-color 140ms var(--vx-ease-ui);
+}
+
+.vx-dock-rail-btn:hover {
+  background-color: var(--vx-bg-hover);
+  color: var(--vx-text-primary);
+}
+
+.vx-dock-rail-btn.active {
+  background-color: var(--vx-accent-amber-dim);
+  border-color: var(--vx-accent-amber);
+  color: var(--vx-accent-amber);
+}
+
+.vx-dock-rail-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.vx-dock-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0.65rem 0.75rem;
+  gap: 0.55rem;
+  overflow: auto;
+}
+
+.vx-dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--vx-border-subtle);
+}
+
+.vx-dock-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--vx-text-primary);
+}
+
+.vx-dock-pin-btn {
+  padding: 0.16rem 0.42rem;
+  font-family: var(--vx-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--vx-text-muted);
+  background-color: var(--vx-bg-elevated);
+  border: 1px solid var(--vx-border-subtle);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.vx-dock-pin-btn:hover,
+.vx-dock-pin-btn.active {
+  border-color: var(--vx-accent-amber);
+  color: var(--vx-accent-amber);
+}
+
+/* ==========================================================================
+   Scratch Block Dark-Industrial Theme Overrides (Zero Glow, Matte #181b22)
+   ========================================================================== */
+
+.vx-bws-block-node:hover .vx-bws-block-path,
+.vx-bws-block-node.dragging .vx-bws-block-path {
+  fill: var(--vx-block-fill-hover);
+}
+
+.vx-bws-block-path {
+  filter: none !important;
+  transition: fill 120ms var(--vx-ease-ui);
+}
+
+.vx-bws-block-node.dragging {
+  filter: none !important;
+}
+
+.vx-bws-sock-num,
+.vx-bws-sock-text,
+.vx-bws-sock-select {
+  background-color: var(--vx-block-socket-fill) !important;
+  border: 1px solid var(--vx-block-socket-stroke) !important;
+  color: var(--vx-text-primary) !important;
+  font-family: var(--vx-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.vx-bws-sock-num:focus,
+.vx-bws-sock-text:focus,
+.vx-bws-sock-select:focus {
+  border-color: var(--vx-accent-amber) !important;
+}
+
+/* ==========================================================================
+   ThemeShowcase Standalone Visual Verification Harness (.vx-sc-*)
+   ========================================================================== */
+
+.vx-sc-page {
+  height: 100vh;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background-color: var(--vx-bg-canvas);
+  color: var(--vx-text-primary);
+  font-family: var(--vx-font-sans);
+  display: flex;
+  flex-direction: column;
+}
+
+.vx-sc-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  height: 52px;
+  padding: 0 1.5rem;
+  background-color: var(--vx-bg-panel);
+  border-bottom: 1px solid var(--vx-border-subtle);
+}
+
+.vx-sc-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--vx-text-primary);
+  white-space: nowrap;
+}
+
+.vx-sc-brand-accent {
+  color: var(--vx-accent-amber);
+}
+
+.vx-sc-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.vx-sc-main {
+  width: min(1360px, 100%);
+  margin: 0 auto;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.vx-sc-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  align-items: stretch;
+}
+
+.vx-sc-section {
+  background-color: var(--vx-bg-panel);
+  border: 1px solid var(--vx-border-subtle);
+  border-radius: var(--vx-radius-md);
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.vx-sc-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--vx-border-subtle);
+}
+
+.vx-sc-section-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--vx-text-primary);
+}
+
+.vx-sc-section-sub {
+  font-size: 11.5px;
+  color: var(--vx-text-muted);
+}
+
+.vx-sc-swatch-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.vx-sc-swatch {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.vx-sc-swatch-chip {
+  height: 44px;
+  border-radius: var(--vx-radius-sm);
+  border: 1px solid var(--vx-border-strong);
+}
+
+.vx-sc-swatch-name {
+  font-family: var(--vx-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--vx-text-primary);
+}
+
+.vx-sc-swatch-hex {
+  font-family: var(--vx-font-mono);
+  font-size: 10px;
+  color: var(--vx-text-muted);
+}
+
+.vx-sc-cta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.vx-sc-widgets-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.vx-sc-live-readout {
+  padding: 0.6rem 0.75rem;
+  background-color: var(--vx-bg-recessed);
+  border: 1px solid var(--vx-border-subtle);
+  border-radius: var(--vx-radius-sm);
+  font-family: var(--vx-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: var(--vx-text-secondary);
+}
+
+.vx-sc-blocks-stage {
+  position: relative;
+  padding: 1.25rem;
+  border-radius: var(--vx-radius-sm);
+  border: 1px solid var(--vx-border-subtle);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem 1.25rem;
+  align-items: start;
+}
+
+.vx-sc-block-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.vx-sc-block-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--vx-text-muted);
+}
+
+.vx-sc-block-meta code {
+  font-family: var(--vx-font-mono);
+  font-size: 10px;
+}
+
+.vx-sc-dock-arena {
+  position: relative;
+  height: 300px;
+  border-radius: var(--vx-radius-sm);
+  border: 1px solid var(--vx-border-subtle);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.vx-sc-dock-center-note {
+  text-align: center;
+  max-width: 380px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  pointer-events: none;
+}
+
+.vx-sc-dock-center-note strong {
+  font-size: 12.5px;
+  color: var(--vx-text-primary);
+}
+
+.vx-sc-dock-center-note span {
+  font-size: 11.5px;
+  color: var(--vx-text-muted);
+}
+
+@media (max-width: 1080px) {
+  .vx-sc-grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .vx-sc-swatch-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .vx-sc-blocks-stage {
+    grid-template-columns: 1fr;
+  }
+}
