@@ -8,11 +8,14 @@
 
 import { Vector3 } from '../../engine';
 import {
+  clonePartSnapshot,
+  expandPartBoundsToInclude,
   getPartRestWorldPivot,
   getPartVoxel,
   setPartVoxel,
   VoxelEntityAsset,
   VoxelPart,
+  VoxelPartSnapshot,
 } from './VoxelEntityModel';
 
 export type EntitySculptToolId =
@@ -51,37 +54,57 @@ export interface SculptGhostCell {
 export interface EntityPartUndoEntry {
   label: string;
   partId: string;
-  before: Uint8Array;
-  after: Uint8Array;
+  before: VoxelPartSnapshot;
+  after: VoxelPartSnapshot;
 }
 
 /**
- * Memory-safe Undo/Redo history for multi-part voxel sculpting (`Ctrl+Z` / `Ctrl+Y`).
+ * Memory-safe Undo/Redo history for multi-part voxel sculpting (`Ctrl+Z` / `Ctrl+Y`),
+ * preserving auto-expanded grid dimensions and pivot offsets seamlessly.
  */
 export class EntityHistoryStack {
   private readonly maxSteps = 50;
   private readonly undoStack: EntityPartUndoEntry[] = [];
   private readonly redoStack: EntityPartUndoEntry[] = [];
 
-  public record(label: string, part: VoxelPart, beforeSnapshot: Uint8Array): void {
-    // Only record if at least one byte actually changed
-    let changed = false;
-    for (let i = 0; i < part.voxels.length; i++) {
-      if (part.voxels[i] !== beforeSnapshot[i]) {
-        changed = true;
-        break;
+  public record(
+    label: string,
+    part: VoxelPart,
+    beforeSnapshot: Uint8Array | VoxelPartSnapshot
+  ): void {
+    const beforeSnap: VoxelPartSnapshot =
+      beforeSnapshot instanceof Uint8Array
+        ? {
+            sizeX: part.sizeX,
+            sizeY: part.sizeY,
+            sizeZ: part.sizeZ,
+            pivot: [part.pivot[0], part.pivot[1], part.pivot[2]],
+            voxels: beforeSnapshot,
+          }
+        : beforeSnapshot;
+
+    let changed =
+      part.sizeX !== beforeSnap.sizeX ||
+      part.sizeY !== beforeSnap.sizeY ||
+      part.sizeZ !== beforeSnap.sizeZ ||
+      part.voxels.length !== beforeSnap.voxels.length;
+    if (!changed) {
+      for (let i = 0; i < part.voxels.length; i++) {
+        if (part.voxels[i] !== beforeSnap.voxels[i]) {
+          changed = true;
+          break;
+        }
       }
     }
     if (!changed) return;
 
-    const afterSnapshot = new Uint8Array(part.voxels.length);
-    afterSnapshot.set(part.voxels);
+    const afterSnap = clonePartSnapshot(part);
 
     this.undoStack.push({
       label,
       partId: part.id,
-      before: beforeSnapshot,
-      after: afterSnapshot,
+      before: beforeSnap,
+      after: afterSnap,
     });
     if (this.undoStack.length > this.maxSteps) {
       this.undoStack.shift();
@@ -110,13 +133,21 @@ export class EntityHistoryStack {
     this.redoStack.length = 0;
   }
 
+  private applySnapshot(part: VoxelPart, snap: VoxelPartSnapshot): void {
+    part.sizeX = snap.sizeX;
+    part.sizeY = snap.sizeY;
+    part.sizeZ = snap.sizeZ;
+    part.pivot = [snap.pivot[0], snap.pivot[1], snap.pivot[2]];
+    part.voxels = new Uint8Array(snap.voxels);
+    part.dirty = true;
+  }
+
   public undo(entity: VoxelEntityAsset): string | null {
     const entry = this.undoStack.pop();
     if (!entry) return null;
     const part = entity.parts.find((p) => p.id === entry.partId);
-    if (!part || part.voxels.length !== entry.before.length) return null;
-    part.voxels.set(entry.before);
-    part.dirty = true;
+    if (!part) return null;
+    this.applySnapshot(part, entry.before);
     this.redoStack.push(entry);
     return entry.label;
   }
@@ -125,9 +156,8 @@ export class EntityHistoryStack {
     const entry = this.redoStack.pop();
     if (!entry) return null;
     const part = entity.parts.find((p) => p.id === entry.partId);
-    if (!part || part.voxels.length !== entry.after.length) return null;
-    part.voxels.set(entry.after);
-    part.dirty = true;
+    if (!part) return null;
+    this.applySnapshot(part, entry.after);
     this.undoStack.push(entry);
     return entry.label;
   }
@@ -300,13 +330,19 @@ export function raycastActiveVoxelPart(
     }
   }
 
-  // Fallback: hit part baseplate y = 0 plane so users can sculpt onto an empty part
+  // Fallback: hit generous floor plane around the part so creators can sculpt outward freely without walls
   if (Math.abs(dy) > 1e-5) {
     const tPlane = (0 - oy) / dy;
     if (tPlane > 0) {
       const px = Math.floor(ox + dx * tPlane);
       const pz = Math.floor(oz + dz * tPlane);
-      if (px >= 0 && px < part.sizeX && pz >= 0 && pz < part.sizeZ) {
+      const margin = 20;
+      if (
+        px >= -margin &&
+        px < part.sizeX + margin &&
+        pz >= -margin &&
+        pz < part.sizeZ + margin
+      ) {
         return {
           partId: part.id,
           voxel: [px, 0, pz],
@@ -364,13 +400,15 @@ export function computeSculptGhostCursors(
 
   const isCarving = altCarve || tool === 'eraser';
   const target = isCarving || tool === 'bucket' || hit.isBaseplate ? hit.voxel : hit.adjacent;
+  // When carving or recoloring, the cell must exist inside current bounds; when placing, allow growing outward!
   if (
-    target[0] < 0 ||
-    target[0] >= part.sizeX ||
-    target[1] < 0 ||
-    target[1] >= part.sizeY ||
-    target[2] < 0 ||
-    target[2] >= part.sizeZ
+    (isCarving || tool === 'paint' || tool === 'bucket') &&
+    (target[0] < 0 ||
+      target[0] >= part.sizeX ||
+      target[1] < 0 ||
+      target[1] >= part.sizeY ||
+      target[2] < 0 ||
+      target[2] >= part.sizeZ)
   ) {
     return [];
   }
@@ -417,11 +455,35 @@ export class EntitySculptEngine {
     sym: SymmetryAxes,
     history?: EntityHistoryStack
   ): number {
-    const before = history ? new Uint8Array(part.voxels) : null;
+    const before = history ? clonePartSnapshot(part) : null;
     const cells = expandSymmetryCoords(part, x, y, z, sym);
+    let shiftX = 0;
+    let shiftY = 0;
+    let shiftZ = 0;
+    if (matId !== 0 && cells.length > 0) {
+      let minX = cells[0][0];
+      let minY = cells[0][1];
+      let minZ = cells[0][2];
+      let maxX = cells[0][0];
+      let maxY = cells[0][1];
+      let maxZ = cells[0][2];
+      for (let i = 1; i < cells.length; i++) {
+        if (cells[i][0] < minX) minX = cells[i][0];
+        if (cells[i][1] < minY) minY = cells[i][1];
+        if (cells[i][2] < minZ) minZ = cells[i][2];
+        if (cells[i][0] > maxX) maxX = cells[i][0];
+        if (cells[i][1] > maxY) maxY = cells[i][1];
+        if (cells[i][2] > maxZ) maxZ = cells[i][2];
+      }
+      const s = expandPartBoundsToInclude(part, minX, minY, minZ, maxX, maxY, maxZ);
+      shiftX = s.shiftX;
+      shiftY = s.shiftY;
+      shiftZ = s.shiftZ;
+    }
+
     let modified = 0;
     for (let i = 0; i < cells.length; i++) {
-      if (setPartVoxel(part, cells[i][0], cells[i][1], cells[i][2], matId)) {
+      if (setPartVoxel(part, cells[i][0] + shiftX, cells[i][1] + shiftY, cells[i][2] + shiftZ, matId)) {
         modified++;
       }
     }
@@ -501,9 +563,10 @@ export class EntitySculptEngine {
       }
     }
 
-    const before = history ? new Uint8Array(part.voxels) : null;
+    const before = history ? clonePartSnapshot(part) : null;
     let modified = 0;
     const writeMat = direction > 0 ? matId : 0;
+    const allWriteCells: Array<[number, number, number]> = [];
 
     for (let i = 0; i < faceVoxels.length; i++) {
       const [fx, fy, fz] = faceVoxels[i];
@@ -513,9 +576,45 @@ export class EntitySculptEngine {
 
       const symCells = expandSymmetryCoords(part, wx, wy, wz, sym);
       for (let k = 0; k < symCells.length; k++) {
-        if (setPartVoxel(part, symCells[k][0], symCells[k][1], symCells[k][2], writeMat)) {
-          modified++;
-        }
+        allWriteCells.push(symCells[k]);
+      }
+    }
+
+    let shiftX = 0;
+    let shiftY = 0;
+    let shiftZ = 0;
+    if (writeMat !== 0 && allWriteCells.length > 0) {
+      let minX = allWriteCells[0][0];
+      let minY = allWriteCells[0][1];
+      let minZ = allWriteCells[0][2];
+      let maxX = allWriteCells[0][0];
+      let maxY = allWriteCells[0][1];
+      let maxZ = allWriteCells[0][2];
+      for (let i = 1; i < allWriteCells.length; i++) {
+        if (allWriteCells[i][0] < minX) minX = allWriteCells[i][0];
+        if (allWriteCells[i][1] < minY) minY = allWriteCells[i][1];
+        if (allWriteCells[i][2] < minZ) minZ = allWriteCells[i][2];
+        if (allWriteCells[i][0] > maxX) maxX = allWriteCells[i][0];
+        if (allWriteCells[i][1] > maxY) maxY = allWriteCells[i][1];
+        if (allWriteCells[i][2] > maxZ) maxZ = allWriteCells[i][2];
+      }
+      const s = expandPartBoundsToInclude(part, minX, minY, minZ, maxX, maxY, maxZ);
+      shiftX = s.shiftX;
+      shiftY = s.shiftY;
+      shiftZ = s.shiftZ;
+    }
+
+    for (let i = 0; i < allWriteCells.length; i++) {
+      if (
+        setPartVoxel(
+          part,
+          allWriteCells[i][0] + shiftX,
+          allWriteCells[i][1] + shiftY,
+          allWriteCells[i][2] + shiftZ,
+          writeMat
+        )
+      ) {
+        modified++;
       }
     }
 
@@ -526,7 +625,7 @@ export class EntitySculptEngine {
   }
 
   /**
-   * 3. 3D Line Tool (integer 3D Bresenham line between two voxel cells + symmetry).
+   * 3. 3D Line Tool (integer 3D Bresenham line between two voxel cells + symmetry + auto-expand).
    */
   public applyVoxelLine(
     part: VoxelPart,
@@ -536,12 +635,12 @@ export class EntitySculptEngine {
     sym: SymmetryAxes,
     history?: EntityHistoryStack
   ): number {
-    const before = history ? new Uint8Array(part.voxels) : null;
+    const before = history ? clonePartSnapshot(part) : null;
     const dx = end[0] - start[0];
     const dy = end[1] - start[1];
     const dz = end[2] - start[2];
     const steps = Math.max(1, Math.abs(dx), Math.abs(dy), Math.abs(dz));
-    let modified = 0;
+    const allCells: Array<[number, number, number]> = [];
 
     for (let s = 0; s <= steps; s++) {
       const t = s / steps;
@@ -550,9 +649,46 @@ export class EntitySculptEngine {
       const vz = Math.round(start[2] + dz * t);
       const symCells = expandSymmetryCoords(part, vx, vy, vz, sym);
       for (let k = 0; k < symCells.length; k++) {
-        if (setPartVoxel(part, symCells[k][0], symCells[k][1], symCells[k][2], matId)) {
-          modified++;
-        }
+        allCells.push(symCells[k]);
+      }
+    }
+
+    let shiftX = 0;
+    let shiftY = 0;
+    let shiftZ = 0;
+    if (matId !== 0 && allCells.length > 0) {
+      let minX = allCells[0][0];
+      let minY = allCells[0][1];
+      let minZ = allCells[0][2];
+      let maxX = allCells[0][0];
+      let maxY = allCells[0][1];
+      let maxZ = allCells[0][2];
+      for (let i = 1; i < allCells.length; i++) {
+        if (allCells[i][0] < minX) minX = allCells[i][0];
+        if (allCells[i][1] < minY) minY = allCells[i][1];
+        if (allCells[i][2] < minZ) minZ = allCells[i][2];
+        if (allCells[i][0] > maxX) maxX = allCells[i][0];
+        if (allCells[i][1] > maxY) maxY = allCells[i][1];
+        if (allCells[i][2] > maxZ) maxZ = allCells[i][2];
+      }
+      const s = expandPartBoundsToInclude(part, minX, minY, minZ, maxX, maxY, maxZ);
+      shiftX = s.shiftX;
+      shiftY = s.shiftY;
+      shiftZ = s.shiftZ;
+    }
+
+    let modified = 0;
+    for (let i = 0; i < allCells.length; i++) {
+      if (
+        setPartVoxel(
+          part,
+          allCells[i][0] + shiftX,
+          allCells[i][1] + shiftY,
+          allCells[i][2] + shiftZ,
+          matId
+        )
+      ) {
+        modified++;
       }
     }
 
@@ -640,7 +776,7 @@ export class EntitySculptEngine {
   }
 
   /**
-   * 5. Box Drag Tool — fills a solid 3D rectangular prism from drag start to drag end + symmetry.
+   * 5. Box Drag Tool — fills a solid 3D rectangular prism from drag start to drag end + symmetry + auto-expand.
    */
   public applyBoxFill(
     part: VoxelPart,
@@ -650,26 +786,62 @@ export class EntitySculptEngine {
     sym: SymmetryAxes,
     history?: EntityHistoryStack
   ): number {
-    const minX = Math.max(0, Math.min(start[0], end[0]));
-    const maxX = Math.min(part.sizeX - 1, Math.max(start[0], end[0]));
-    const minY = Math.max(0, Math.min(start[1], end[1]));
-    const maxY = Math.min(part.sizeY - 1, Math.max(start[1], end[1]));
-    const minZ = Math.max(0, Math.min(start[2], end[2]));
-    const maxZ = Math.min(part.sizeZ - 1, Math.max(start[2], end[2]));
+    const minX = Math.min(start[0], end[0]);
+    const maxX = Math.max(start[0], end[0]);
+    const minY = Math.min(start[1], end[1]);
+    const maxY = Math.max(start[1], end[1]);
+    const minZ = Math.min(start[2], end[2]);
+    const maxZ = Math.max(start[2], end[2]);
 
-    const before = history ? new Uint8Array(part.voxels) : null;
-    let modified = 0;
-
+    const before = history ? clonePartSnapshot(part) : null;
+    const allCells: Array<[number, number, number]> = [];
     for (let y = minY; y <= maxY; y++) {
       for (let z = minZ; z <= maxZ; z++) {
         for (let x = minX; x <= maxX; x++) {
           const symCells = expandSymmetryCoords(part, x, y, z, sym);
           for (let k = 0; k < symCells.length; k++) {
-            if (setPartVoxel(part, symCells[k][0], symCells[k][1], symCells[k][2], matId)) {
-              modified++;
-            }
+            allCells.push(symCells[k]);
           }
         }
+      }
+    }
+
+    let shiftX = 0;
+    let shiftY = 0;
+    let shiftZ = 0;
+    if (matId !== 0 && allCells.length > 0) {
+      let bMinX = allCells[0][0];
+      let bMinY = allCells[0][1];
+      let bMinZ = allCells[0][2];
+      let bMaxX = allCells[0][0];
+      let bMaxY = allCells[0][1];
+      let bMaxZ = allCells[0][2];
+      for (let i = 1; i < allCells.length; i++) {
+        if (allCells[i][0] < bMinX) bMinX = allCells[i][0];
+        if (allCells[i][1] < bMinY) bMinY = allCells[i][1];
+        if (allCells[i][2] < bMinZ) bMinZ = allCells[i][2];
+        if (allCells[i][0] > bMaxX) bMaxX = allCells[i][0];
+        if (allCells[i][1] > bMaxY) bMaxY = allCells[i][1];
+        if (allCells[i][2] > bMaxZ) bMaxZ = allCells[i][2];
+      }
+      const s = expandPartBoundsToInclude(part, bMinX, bMinY, bMinZ, bMaxX, bMaxY, bMaxZ);
+      shiftX = s.shiftX;
+      shiftY = s.shiftY;
+      shiftZ = s.shiftZ;
+    }
+
+    let modified = 0;
+    for (let i = 0; i < allCells.length; i++) {
+      if (
+        setPartVoxel(
+          part,
+          allCells[i][0] + shiftX,
+          allCells[i][1] + shiftY,
+          allCells[i][2] + shiftZ,
+          matId
+        )
+      ) {
+        modified++;
       }
     }
 
@@ -691,7 +863,7 @@ export class EntitySculptEngine {
     sym: SymmetryAxes,
     history?: EntityHistoryStack
   ): number {
-    const before = history ? new Uint8Array(part.voxels) : null;
+    const before = history ? clonePartSnapshot(part) : null;
     const symCells = expandSymmetryCoords(part, x, y, z, sym);
     let modified = 0;
     for (let i = 0; i < symCells.length; i++) {
@@ -753,14 +925,11 @@ export function computeDragPreviewCells(
   const originZ = pivotWorld[2] - part.pivot[2] * s;
 
   const cells: SculptGhostCell[] = [];
-  const seen = new Set<number>();
+  const seen = new Set<string>();
 
   const pushCell = (vx: number, vy: number, vz: number, isMirror: boolean) => {
     if (cells.length >= maxPreviewCells) return;
-    if (vx < 0 || vx >= part.sizeX || vy < 0 || vy >= part.sizeY || vz < 0 || vz >= part.sizeZ) {
-      return;
-    }
-    const key = vx + vz * part.sizeX + vy * part.sizeX * part.sizeZ;
+    const key = `${vx},${vy},${vz}`;
     if (seen.has(key)) return;
     seen.add(key);
     cells.push({
@@ -788,12 +957,12 @@ export function computeDragPreviewCells(
       }
     }
   } else {
-    const minX = Math.max(0, Math.min(start[0], end[0]));
-    const maxX = Math.min(part.sizeX - 1, Math.max(start[0], end[0]));
-    const minY = Math.max(0, Math.min(start[1], end[1]));
-    const maxY = Math.min(part.sizeY - 1, Math.max(start[1], end[1]));
-    const minZ = Math.max(0, Math.min(start[2], end[2]));
-    const maxZ = Math.min(part.sizeZ - 1, Math.max(start[2], end[2]));
+    const minX = Math.min(start[0], end[0]);
+    const maxX = Math.max(start[0], end[0]);
+    const minY = Math.min(start[1], end[1]);
+    const maxY = Math.max(start[1], end[1]);
+    const minZ = Math.min(start[2], end[2]);
+    const maxZ = Math.max(start[2], end[2]);
     const totalVol = (maxX - minX + 1) * (maxY - minY + 1) * (maxZ - minZ + 1);
     const shellOnly = totalVol > 120;
 

@@ -85,9 +85,9 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.45rem;
+  gap: 0.35rem;
   height: 46px;
-  padding: 0 0.7rem;
+  padding: 0 0.55rem;
   background-color: var(--vx-bg-panel, #1a1d24);
   border-bottom: 1px solid var(--vx-border-subtle, #2a2f3a);
   flex-shrink: 0;
@@ -97,12 +97,12 @@ body,
 .voxl-brand-group {
   display: flex;
   align-items: baseline;
-  gap: 0.32rem;
+  gap: 0.3rem;
   flex-shrink: 0;
 }
 
 .voxl-brand {
-  font-size: 0.92rem;
+  font-size: 0.9rem;
   font-weight: 700;
   letter-spacing: 0.03em;
   color: var(--vx-text-primary, #f1f5f9);
@@ -119,7 +119,7 @@ body,
 .voxl-nav {
   display: flex;
   align-items: center;
-  gap: 0.08rem;
+  gap: 0.05rem;
   height: 100%;
   min-width: 0;
   overflow-x: auto;
@@ -135,7 +135,7 @@ body,
   display: inline-flex;
   align-items: center;
   height: 100%;
-  padding: 0 0.36rem;
+  padding: 0 0.3rem;
   font-family: var(--vx-font-mono, ui-monospace, monospace);
   font-size: 10px;
   font-weight: 500;
@@ -162,8 +162,8 @@ body,
 .voxl-nav-tab.active::after {
   content: '';
   position: absolute;
-  left: 0.3rem;
-  right: 0.3rem;
+  left: 0.25rem;
+  right: 0.25rem;
   bottom: 0;
   height: 2px;
   background-color: var(--vx-accent-amber, #f59e0b);
@@ -173,7 +173,7 @@ body,
 .voxl-topbar-right {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.32rem;
   flex-shrink: 0;
 }
 
@@ -183,7 +183,7 @@ body,
   font-size: 10px;
   color: var(--vx-text-muted, #94a3b8);
   white-space: nowrap;
-  padding: 0.22rem 0.5rem;
+  padding: 0.2rem 0.42rem;
   background-color: var(--vx-bg-elevated, #222630);
   border: 1px solid var(--vx-border-subtle, #2a2f3a);
   border-radius: 4px;
@@ -2071,7 +2071,7 @@ body,
 
 .vx-bws-body {
   display: grid;
-  grid-template-columns: 332px 1fr 330px;
+  grid-template-columns: 384px 1fr 324px;
   flex: 1 1 0%;
   min-height: 0;
   overflow: hidden;
@@ -2081,7 +2081,7 @@ body,
 .vx-bws-palette {
   position: relative;
   display: grid;
-  grid-template-columns: 108px 1fr;
+  grid-template-columns: 136px 1fr;
   background-color: #1e2229;
   border-right: 1px solid rgba(255, 255, 255, 0.08);
   min-height: 0;
@@ -2156,10 +2156,29 @@ body,
 }
 
 .vx-bws-cat-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
+}
+
+.vx-bws-cat-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vx-bws-cat-count {
+  font-size: 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #6b7280;
+  flex-shrink: 0;
+}
+
+.vx-bws-cat-btn.active .vx-bws-cat-count {
+  color: #f59e0b;
 }
 
 .vx-bws-flyout {
@@ -2186,6 +2205,28 @@ body,
   color: #f59e0b;
 }
 
+.vx-bws-search-wrap {
+  padding: 0.42rem 0.55rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: #181b22;
+}
+
+.vx-bws-search-input {
+  width: 100%;
+  padding: 0.34rem 0.55rem;
+  font-size: 11px;
+  color: #f3f4f6;
+  background-color: #111318;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  outline: none;
+}
+
+.vx-bws-search-input:focus {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.18);
+}
+
 .vx-bws-flyout-list {
   display: flex;
   flex-direction: column;
@@ -2193,6 +2234,91 @@ body,
   padding: 0.6rem 0.55rem;
   overflow-y: auto;
   flex: 1 1 0%;
+}
+
+/* Live Play Mode Scratch UI, Dialogue, Notification & Debug Overlay */
+.voxl-scratch-ui-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.voxl-scratch-ui-el {
+  position: absolute;
+  pointer-events: auto;
+  border-radius: 6px;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  color: #f8fafc;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.voxl-scratch-ui-btn {
+  padding: 0.45rem 0.85rem;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+}
+
+.voxl-scratch-ui-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.voxl-scratch-dialogue {
+  position: absolute;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  min-width: 340px;
+  max-width: 560px;
+  padding: 0.85rem 1.1rem;
+  background-color: rgba(15, 18, 24, 0.94);
+  border: 1px solid rgba(245, 176, 39, 0.5);
+  border-radius: 8px;
+  color: #f8fafc;
+  pointer-events: auto;
+}
+
+.voxl-scratch-dialogue-speaker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #f5b027;
+  text-transform: uppercase;
+  margin-bottom: 0.25rem;
+}
+
+.voxl-scratch-state-banner {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  padding: 1.1rem 2rem;
+  background-color: rgba(12, 14, 19, 0.92);
+  border: 2px solid #f5b027;
+  border-radius: 10px;
+  text-align: center;
+  color: #ffffff;
+  pointer-events: auto;
+}
+
+.voxl-scratch-debug-hud {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem 0.7rem;
+  background-color: rgba(12, 14, 19, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #e2e8f0;
 }
 
 .vx-bws-flyout-item {
@@ -4590,9 +4716,21 @@ body,
 
 .vx-em-pose-controls {
   display: flex;
+  flex-direction: column;
+  gap: 0.34rem;
+}
+
+.vx-em-pose-head {
+  display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 0.42rem;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.vx-em-axis-hint {
+  font-size: 10px;
+  color: #6b7280;
+  white-space: nowrap;
 }
 
 .vx-em-pose-part-label {
@@ -4620,6 +4758,300 @@ body,
   color: #fde68a;
   min-width: 28px;
   text-align: right;
+}
+
+/* Unlimited 6-Axis Pose Bar (RX/RY/RZ + MX/MY/MZ) */
+.vx-em-axis6-grid {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.vx-em-axis-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.14rem;
+  padding: 0.12rem 0.22rem;
+  background-color: #121417;
+  border: 1px solid #2a2f3a;
+  border-radius: 4px;
+}
+
+.vx-em-axis-chip.rot-x,
+.vx-em-axis-chip.pos-x {
+  border-left: 2px solid #ef4444;
+}
+
+.vx-em-axis-chip.rot-y,
+.vx-em-axis-chip.pos-y {
+  border-left: 2px solid #22c55e;
+}
+
+.vx-em-axis-chip.rot-z,
+.vx-em-axis-chip.pos-z {
+  border-left: 2px solid #38bdf8;
+}
+
+.vx-em-axis-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #9ca3af;
+  padding: 0 0.14rem;
+}
+
+.vx-em-axis-input {
+  width: 42px;
+  padding: 0.1rem 0.14rem;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #fde68a;
+  background-color: #181b20;
+  border: 1px solid #2a2f3a;
+  border-radius: 3px;
+  text-align: right;
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.vx-em-axis-input::-webkit-inner-spin-button,
+.vx-em-axis-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.vx-em-axis-input:focus {
+  outline: none;
+  border-color: #f59e0b;
+}
+
+.vx-em-axis-unit {
+  font-size: 9.5px;
+  color: #6b7280;
+  margin-right: 0.08rem;
+}
+
+.vx-em-nudge-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  color: #e5e7eb;
+  background-color: #1f242d;
+  border: 1px solid #2e3440;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.vx-em-nudge-btn:hover {
+  border-color: #f59e0b;
+  color: #fde68a;
+}
+
+/* + NEW PROJECT Topbar Button, Modal & Empty Project States */
+.voxl-newproj-top-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 0.62rem;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #fde68a;
+  background-color: #1a1d24;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.voxl-newproj-top-btn:hover {
+  background-color: rgba(245, 158, 11, 0.2);
+  border-color: #f59e0b;
+  color: #ffffff;
+}
+
+.voxl-newproj-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(10, 12, 16, 0.78);
+}
+
+.voxl-newproj-modal {
+  width: min(520px, 92vw);
+  background-color: #181b20;
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  border-radius: 6px;
+  box-shadow: 0 24px 52px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+}
+
+.voxl-newproj-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.7rem 0.9rem;
+  background-color: #121417;
+  border-bottom: 1px solid #2a2f3a;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: #f3f4f6;
+}
+
+.voxl-newproj-body {
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.voxl-newproj-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #9ca3af;
+}
+
+.voxl-newproj-input {
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #f3f4f6;
+  background-color: #121417;
+  border: 1px solid #2a2f3a;
+  border-radius: 4px;
+  box-sizing: border-box;
+}
+
+.voxl-newproj-input:focus {
+  outline: none;
+  border-color: #f59e0b;
+}
+
+.voxl-newproj-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.voxl-newproj-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.24rem;
+  padding: 0.65rem 0.75rem;
+  background-color: #121417;
+  border: 1px solid #2a2f3a;
+  border-radius: 5px;
+  cursor: pointer;
+  text-align: left;
+  color: #e5e7eb;
+}
+
+.voxl-newproj-card.primary {
+  border-color: rgba(245, 158, 11, 0.5);
+  background-color: rgba(245, 158, 11, 0.06);
+}
+
+.voxl-newproj-card:hover {
+  border-color: #f59e0b;
+  background-color: #1d2129;
+}
+
+.voxl-newproj-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 12px;
+}
+
+.voxl-newproj-card p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #9ca3af;
+}
+
+.voxl-newproj-tag {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 0.12rem 0.36rem;
+  border-radius: 3px;
+  color: #cbd5e1;
+  background-color: #1f242d;
+  border: 1px solid #2e3440;
+}
+
+.voxl-newproj-tag.amber {
+  color: #111318;
+  background-color: #f59e0b;
+  border-color: #f59e0b;
+}
+
+.voxl-empty-state {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.75rem;
+  background-color: #121417;
+  border: 1px dashed #2e3440;
+  border-radius: 5px;
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.voxl-empty-state strong {
+  color: #fde68a;
+  font-size: 11.5px;
+}
+
+.voxl-empty-state p {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.voxl-empty-fullscreen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  width: 100%;
+  height: 100%;
+  min-height: 360px;
+  text-align: center;
+  color: #9ca3af;
+}
+
+.voxl-empty-fullscreen strong {
+  font-size: 14px;
+  color: #fde68a;
+}
+
+.voxl-empty-fullscreen p {
+  margin: 0;
+  max-width: 420px;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /* Bottom Status Line */
@@ -5225,7 +5657,2128 @@ body,
   cursor: not-allowed;
 }
 
+/* =====================================================================
+   SCENE ENTITY TRANSFORM, INLINE HIERARCHY ACTIONS & DELETE CONTROLS
+   ===================================================================== */
+.voxl-tree-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  flex-shrink: 0;
+}
 
+.voxl-tree-act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  color: #9ca3af;
+  background-color: #161920;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+  cursor: pointer;
+}
 
+.voxl-tree-act-btn:hover {
+  color: #fef3c7;
+  border-color: rgba(245, 158, 11, 0.55);
+  background-color: rgba(245, 158, 11, 0.16);
+}
 
+.voxl-tree-act-btn.danger:hover {
+  color: #fecaca;
+  border-color: rgba(239, 68, 68, 0.7);
+  background-color: rgba(220, 38, 38, 0.26);
+}
+
+.voxl-asset-mini-btn.danger {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.voxl-asset-mini-btn.danger:hover {
+  color: #ffffff;
+  background-color: rgba(220, 38, 38, 0.45);
+  border-color: #ef4444;
+}
+
+.voxl-btn-small.danger {
+  color: #fecaca;
+  background-color: rgba(185, 28, 28, 0.24);
+  border-color: rgba(239, 68, 68, 0.48);
+}
+
+.voxl-btn-small.danger:hover {
+  color: #ffffff;
+  background-color: rgba(220, 38, 38, 0.45);
+  border-color: #ef4444;
+}
+
+.voxl-btn-small.active {
+  color: #121417;
+  background-color: #f59e0b;
+  border-color: #fbbf24;
+  font-weight: 700;
+}
+
+.voxl-transform-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.6rem;
+  background-color: #14171d;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 6px;
+}
+
+.voxl-transform-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #9ca3af;
+}
+
+.voxl-transform-identity {
+  display: grid;
+  grid-template-columns: 1fr 94px;
+  gap: 0.35rem;
+}
+
+.voxl-transform-text {
+  width: 100%;
+  min-width: 0;
+  padding: 0.28rem 0.45rem;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #f3f4f6;
+  background-color: #0f1217;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+  outline: none;
+}
+
+.voxl-transform-text:focus,
+.voxl-transform-num:focus {
+  border-color: #f59e0b;
+}
+
+.voxl-transform-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.voxl-transform-axis {
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.2rem 0.36rem;
+  background-color: #0f1217;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 4px;
+}
+
+.voxl-transform-axis span {
+  font-size: 9.5px;
+  font-weight: 800;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  min-width: 22px;
+}
+
+.voxl-transform-axis span.axis-x { color: #f87171; }
+.voxl-transform-axis span.axis-y { color: #4ade80; }
+.voxl-transform-axis span.axis-z { color: #60a5fa; }
+.voxl-transform-axis span.axis-rot { color: #fbbf24; }
+
+.voxl-transform-num {
+  width: 100%;
+  min-width: 0;
+  padding: 0.1rem 0.2rem;
+  font-size: 11px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  color: #f3f4f6;
+  background: transparent;
+  border: none;
+  outline: none;
+}
+
+.voxl-entity-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+/* =====================================================================
+   SAVE & LOAD GAMES TOPBAR BUTTONS & MODAL LIST
+   ===================================================================== */
+.voxl-save-top-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 0.55rem;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #e5e7eb;
+  background-color: #1c2028;
+  border: 1px solid #2e3543;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.voxl-save-top-btn:hover {
+  color: #fef3c7;
+  border-color: #f59e0b;
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+.voxl-saves-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  max-height: 310px;
+  overflow-y: auto;
+}
+
+.voxl-save-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.6rem 0.7rem;
+  background-color: #14171d;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 6px;
+}
+
+.voxl-save-row.active {
+  border-color: rgba(245, 158, 11, 0.55);
+  background-color: rgba(245, 158, 11, 0.08);
+}
+
+.voxl-save-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  min-width: 0;
+}
+
+.voxl-save-title-line {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 12px;
+  color: #f3f4f6;
+}
+
+.voxl-save-meta {
+  font-size: 10.5px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  color: #9ca3af;
+}
+
+.voxl-save-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+/* =====================================================================
+   STUDIO QUALITY: SEARCH, MULTI-SELECT, 6-TEMPLATE GRID, HUB & TUTORIAL
+   ===================================================================== */
+.voxl-sidebar-search {
+  width: 100%;
+  padding: 0.36rem 0.55rem;
+  margin-bottom: 0.45rem;
+  font-size: 11px;
+  color: #f3f4f6;
+  background-color: #111318;
+  border: 1px solid #2b313d;
+  border-radius: 4px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.voxl-sidebar-search:focus {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.16);
+}
+
+.voxl-tree-list-host {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.voxl-tree-item.multi-selected {
+  background-color: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.45);
+  color: #fef3c7;
+}
+
+.voxl-multi-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.32rem 0.48rem;
+  margin-bottom: 0.45rem;
+  background-color: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 4px;
+}
+
+.voxl-multi-count {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  color: #fde68a;
+}
+
+/* Wide 6-template New Project Modal */
+.voxl-newproj-wide {
+  width: min(820px, 94vw);
+}
+
+.voxl-newproj-grid-6 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+@media (max-width: 720px) {
+  .voxl-newproj-grid-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Project Hub Modal (Settings, Health Check, Backups & Recovery, Shortcuts) */
+.voxl-hub-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background-color: rgba(8, 10, 14, 0.78);
+}
+
+.voxl-hub-modal {
+  width: min(760px, 94vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  background-color: #161920;
+  border: 1px solid #2e3543;
+  border-radius: 6px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+  color: #e5e7eb;
+}
+
+.voxl-hub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  background-color: #111318;
+  border-bottom: 1px solid #262c38;
+}
+
+.voxl-hub-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.voxl-hub-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #f8fafc;
+}
+
+.voxl-hub-sub {
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.voxl-hub-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.voxl-hub-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.45rem 0.9rem;
+  background-color: #14171e;
+  border-bottom: 1px solid #262c38;
+  overflow-x: auto;
+}
+
+.voxl-hub-tab {
+  padding: 0.36rem 0.72rem;
+  font-size: 11px;
+  font-weight: 700;
+  color: #9ca3af;
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.voxl-hub-tab:hover {
+  color: #f3f4f6;
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+.voxl-hub-tab.active {
+  color: #121417;
+  background-color: #f59e0b;
+  border-color: #fbbf24;
+}
+
+.voxl-hub-body {
+  padding: 0.95rem 1rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.voxl-hub-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.75rem 0.85rem;
+  background-color: #12151b;
+  border: 1px solid #252b36;
+  border-radius: 5px;
+}
+
+.voxl-hub-section-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #f59e0b;
+}
+
+.voxl-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.voxl-hub-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.voxl-hub-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.voxl-hub-input,
+.voxl-hub-select,
+.voxl-hub-textarea {
+  width: 100%;
+  padding: 0.42rem 0.55rem;
+  font-size: 12px;
+  color: #f3f4f6;
+  background-color: #0e1015;
+  border: 1px solid #2e3543;
+  border-radius: 4px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.voxl-hub-input:focus,
+.voxl-hub-select:focus,
+.voxl-hub-textarea:focus {
+  border-color: #f59e0b;
+}
+
+.voxl-hub-textarea {
+  min-height: 110px;
+  resize: vertical;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: #fde68a;
+}
+
+.voxl-hub-range {
+  width: 100%;
+  accent-color: #f59e0b;
+  cursor: pointer;
+}
+
+.voxl-hub-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 11.5px;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.voxl-hub-inline {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.voxl-hub-mono {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  color: #fde68a;
+}
+
+.voxl-hub-muted {
+  font-size: 11px;
+  color: #9ca3af;
+  line-height: 1.4;
+}
+
+.voxl-hub-empty {
+  padding: 0.85rem;
+  text-align: center;
+  font-size: 11.5px;
+  color: #9ca3af;
+  background-color: #0f1218;
+  border: 1px dashed #2b3240;
+  border-radius: 4px;
+}
+
+.voxl-hub-feedback {
+  padding: 0.48rem 0.65rem;
+  font-size: 11.5px;
+  border-radius: 4px;
+  border: 1px solid #2e3543;
+  background-color: #161b24;
+  color: #e2e8f0;
+}
+
+.voxl-hub-feedback.ok {
+  border-color: rgba(16, 185, 129, 0.48);
+  background-color: rgba(16, 185, 129, 0.12);
+  color: #a7f3d0;
+}
+
+.voxl-hub-feedback.error {
+  border-color: rgba(239, 68, 68, 0.52);
+  background-color: rgba(239, 68, 68, 0.12);
+  color: #fecaca;
+}
+
+.voxl-hub-health-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.6rem 0.75rem;
+  background-color: #101319;
+  border: 1px solid #252b36;
+  border-radius: 5px;
+  flex-wrap: wrap;
+}
+
+.voxl-hub-health-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.voxl-health-ok {
+  color: #34d399;
+}
+
+.voxl-health-err {
+  color: #f87171;
+}
+
+.voxl-hub-issue-list,
+.voxl-hub-backup-list,
+.voxl-shortcut-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+
+.voxl-hub-issue {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.55rem 0.68rem;
+  background-color: #0f1218;
+  border: 1px solid #252b36;
+  border-left: 3px solid #6b7280;
+  border-radius: 4px;
+}
+
+.voxl-hub-issue.error {
+  border-left-color: #ef4444;
+  background-color: rgba(239, 68, 68, 0.08);
+}
+
+.voxl-hub-issue.warning {
+  border-left-color: #f59e0b;
+  background-color: rgba(245, 158, 11, 0.08);
+}
+
+.voxl-hub-issue.info {
+  border-left-color: #38bdf8;
+}
+
+.voxl-hub-issue-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.voxl-hub-issue-title {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 12px;
+  font-weight: 700;
+  color: #f3f4f6;
+}
+
+.voxl-hub-issue-detail {
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.voxl-sev-label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background-color: rgba(255, 255, 255, 0.1);
+  color: #e5e7eb;
+}
+
+.voxl-hub-issue.error .voxl-sev-label {
+  background-color: rgba(239, 68, 68, 0.25);
+  color: #fecaca;
+}
+
+.voxl-hub-issue.warning .voxl-sev-label {
+  background-color: rgba(245, 158, 11, 0.25);
+  color: #fde68a;
+}
+
+.voxl-hub-backup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.52rem 0.68rem;
+  background-color: #0f1218;
+  border: 1px solid #252b36;
+  border-radius: 4px;
+}
+
+.voxl-shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.42rem 0.6rem;
+  background-color: #0f1218;
+  border: 1px solid #232934;
+  border-radius: 4px;
+  font-size: 11.5px;
+  color: #d1d5db;
+}
+
+.voxl-kbd {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.45rem;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  color: #fde68a;
+  background-color: #1c212c;
+  border: 1px solid #353e4f;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+/* Interactive First-Project Tutorial Floating Card (Non-Blocking) */
+.voxl-tutorial-card {
+  position: fixed;
+  right: 1.1rem;
+  bottom: 2.8rem;
+  z-index: 115;
+  width: 340px;
+  max-width: calc(100vw - 2rem);
+  padding: 0.85rem 0.95rem;
+  background-color: rgba(18, 21, 28, 0.97);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  border-radius: 6px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.68);
+  color: #f3f4f6;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.voxl-tut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.voxl-tut-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: #f59e0b;
+}
+
+.voxl-tut-close {
+  padding: 0.15rem 0.45rem;
+  font-size: 10px;
+  font-weight: 700;
+  color: #9ca3af;
+  background-color: #1c212b;
+  border: 1px solid #2d3442;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.voxl-tut-close:hover {
+  color: #ffffff;
+  border-color: #f59e0b;
+}
+
+.voxl-tut-progress {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 0.25rem;
+}
+
+.voxl-tut-seg {
+  height: 4px;
+  border-radius: 2px;
+  background-color: #262c38;
+}
+
+.voxl-tut-seg.done {
+  background-color: #10b981;
+}
+
+.voxl-tut-seg.active {
+  background-color: #f59e0b;
+}
+
+.voxl-tut-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.voxl-tut-body {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: #cbd5e1;
+}
+
+.voxl-tut-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin-top: 0.2rem;
+}
+
+/* =====================================================================
+   SCRATCH VISUAL SCRIPTING QUALITY: HELP, DIAGNOSTICS, DEBUG & COLLAPSE
+   ===================================================================== */
+.vx-bws-insp-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.25rem;
+  flex-shrink: 0;
+}
+
+.vx-bws-insp-tab {
+  padding: 0.34rem 0.35rem;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #9ca3af;
+  background-color: #14171d;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vx-bws-insp-tab:hover {
+  color: #f3f4f6;
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.vx-bws-insp-tab.active {
+  color: #121417;
+  background-color: #f59e0b;
+  border-color: #fbbf24;
+}
+
+.vx-bws-help-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  padding: 0.5rem;
+  background-color: #101318;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 4px;
+}
+
+.vx-bws-help-title {
+  font-size: 12px;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.vx-bws-help-desc {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #d1d5db;
+}
+
+.vx-bws-help-ex {
+  padding: 0.38rem 0.48rem;
+  font-size: 10.5px;
+  line-height: 1.4;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  color: #a7f3d0;
+  background-color: #0b0e13;
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  border-radius: 3px;
+}
+
+.vx-bws-diag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.vx-bws-diag-ok {
+  padding: 0.45rem 0.55rem;
+  font-size: 11px;
+  color: #a7f3d0;
+  background-color: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  border-radius: 4px;
+}
+
+.vx-bws-diag-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  width: 100%;
+  padding: 0.44rem 0.55rem;
+  text-align: left;
+  background-color: #101318;
+  border: 1px solid #2b313d;
+  border-left: 3px solid #f59e0b;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.vx-bws-diag-item.error {
+  border-left-color: #ef4444;
+  background-color: rgba(239, 68, 68, 0.1);
+}
+
+.vx-bws-diag-item.warning {
+  border-left-color: #f59e0b;
+  background-color: rgba(245, 158, 11, 0.08);
+}
+
+.vx-bws-diag-msg {
+  font-size: 11px;
+  font-weight: 700;
+  color: #f3f4f6;
+}
+
+.vx-bws-diag-hint {
+  font-size: 10px;
+  color: #9ca3af;
+  line-height: 1.35;
+}
+
+/* Block-level Error / Warning / Step-Debug Highlights */
+.vx-bws-block.vx-bws-has-error .vx-bws-block-path {
+  stroke: #ef4444;
+  stroke-width: 2.5px;
+}
+
+.vx-bws-block.vx-bws-has-warn .vx-bws-block-path {
+  stroke: #f59e0b;
+  stroke-width: 2.2px;
+}
+
+.vx-bws-block.vx-bws-step-active .vx-bws-block-path {
+  stroke: #34d399;
+  stroke-width: 3px;
+  filter: drop-shadow(0 0 8px rgba(52, 211, 153, 0.7));
+}
+
+.vx-bws-diag-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  z-index: 12;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 900;
+  color: #ffffff;
+  background-color: #ef4444;
+  border: 1.5px solid #121417;
+  pointer-events: none;
+}
+
+.vx-bws-diag-badge.warning {
+  background-color: #f59e0b;
+  color: #121417;
+}
+
+/* Collapsible Hat Script Groups */
+.vx-bws-hat-collapse-btn {
+  position: absolute;
+  top: 12px;
+  right: 8px;
+  z-index: 14;
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffffff;
+  background-color: rgba(0, 0, 0, 0.38);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.vx-bws-hat-collapse-btn:hover {
+  background-color: rgba(0, 0, 0, 0.65);
+}
+
+.vx-bws-collapsed-chip {
+  position: absolute;
+  left: 14px;
+  bottom: -22px;
+  z-index: 10;
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fde68a;
+  background-color: #1b2029;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  border-radius: 3px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Step-Through Debugger & Live Variable Inspector */
+.vx-bws-dbg-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.vx-bws-dbg-hat-select,
+.vx-bws-dbg-select {
+  width: 100%;
+  padding: 0.34rem 0.45rem;
+  font-size: 11px;
+  color: #f3f4f6;
+  background-color: #0e1015;
+  border: 1px solid #2e3543;
+  border-radius: 4px;
+}
+
+.vx-bws-dbg-btn-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.35rem;
+}
+
+.vx-bws-dbg-step,
+.vx-bws-dbg-reset {
+  padding: 0.36rem 0.6rem;
+  font-size: 11px;
+  font-weight: 800;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.vx-bws-dbg-step {
+  color: #121417;
+  background-color: #34d399;
+  border: 1px solid #6ee7b7;
+}
+
+.vx-bws-dbg-step:hover {
+  background-color: #6ee7b7;
+}
+
+.vx-bws-dbg-reset {
+  color: #cbd5e1;
+  background-color: #1e222b;
+  border: 1px solid #303746;
+}
+
+.vx-bws-dbg-log {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 0.42rem;
+  background-color: #0d1015;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 4px;
+}
+
+.vx-bws-dbg-line {
+  font-size: 10px;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+
+.vx-bws-dbg-line.active {
+  color: #34d399;
+  font-weight: 700;
+}
+
+.vx-bws-var-card.synced {
+  border-color: rgba(56, 189, 248, 0.45);
+  background-color: rgba(56, 189, 248, 0.08);
+}
+
+.vx-bws-import-error {
+  margin-top: 0.55rem;
+  padding: 0.5rem 0.65rem;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #fecaca;
+  background-color: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  border-radius: 4px;
+}
+
+.vx-bws-mini-link {
+  padding: 0;
+  font-size: 10px;
+  font-weight: 700;
+  color: #f59e0b;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.vx-bws-mini-link:hover {
+  text-decoration: underline;
+}
+
+/* Export Modal Pre-Export Validation Banner */
+.vx-exp-validation {
+  margin-bottom: 0.75rem;
+  padding: 0.62rem 0.75rem;
+  border-radius: 5px;
+  border: 1px solid #2b3240;
+  background-color: #11141a;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.vx-exp-validation.ok {
+  border-color: rgba(16, 185, 129, 0.45);
+  background-color: rgba(16, 185, 129, 0.09);
+}
+
+.vx-exp-validation.warn {
+  border-color: rgba(245, 158, 11, 0.5);
+  background-color: rgba(245, 158, 11, 0.1);
+}
+
+.vx-exp-validation.error {
+  border-color: rgba(239, 68, 68, 0.55);
+  background-color: rgba(239, 68, 68, 0.1);
+}
+
+.vx-exp-val-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f3f4f6;
+}
+
+.vx-exp-val-list {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+/* =====================================================================
+   DECLUTTERED TOPBAR: 4 CORE TABS, SUB-MODE TOGGLE, ⌘K, BEGINNER/PRO, FILE ▾
+   ===================================================================== */
+
+[data-studio-mode='beginner'] .voxl-pro-only,
+[data-studio-mode='beginner'] .vx-bws-pro-only {
+  display: none !important;
+}
+
+.voxl-nav-cluster {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.voxl-submode-bar {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  background-color: #111318;
+  border: 1px solid #2b313e;
+  border-radius: 5px;
+}
+
+.voxl-submode-btn {
+  height: 22px;
+  padding: 0 0.55rem;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #9ca3af;
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.voxl-submode-btn:hover {
+  color: #f3f4f6;
+}
+
+.voxl-submode-btn.active {
+  color: #121417;
+  background-color: #f59e0b;
+}
+
+.voxl-cmd-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  height: 28px;
+  padding: 0 0.58rem;
+  font-size: 11px;
+  font-weight: 600;
+  color: #cbd5e1;
+  background-color: #13161d;
+  border: 1px solid #2c3342;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.voxl-cmd-trigger:hover {
+  color: #ffffff;
+  border-color: rgba(245, 158, 11, 0.65);
+  background-color: #1a1f29;
+}
+
+.voxl-cmd-kbd {
+  padding: 1px 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #9ca3af;
+  background-color: #1c212c;
+  border: 1px solid #32394a;
+  border-radius: 3px;
+}
+
+.voxl-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  height: 28px;
+  background-color: #111318;
+  border: 1px solid #2b313e;
+  border-radius: 5px;
+  box-sizing: border-box;
+}
+
+.voxl-mode-btn {
+  height: 22px;
+  padding: 0 0.52rem;
+  font-size: 10px;
+  font-weight: 700;
+  color: #9ca3af;
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.voxl-mode-btn:hover {
+  color: #f3f4f6;
+}
+
+.voxl-mode-btn.active {
+  color: #fef3c7;
+  background-color: rgba(245, 158, 11, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.45);
+}
+
+/* Unified File ▾ Dropdown */
+.voxl-file-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.voxl-file-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 0.68rem;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e5e7eb;
+  background-color: #1a1e26;
+  border: 1px solid #313847;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.voxl-file-trigger:hover,
+.voxl-file-trigger.active {
+  color: #fef3c7;
+  border-color: #f59e0b;
+  background-color: rgba(245, 158, 11, 0.16);
+}
+
+.voxl-file-dropdown {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 220;
+  width: 264px;
+  padding: 0.4rem;
+  background-color: #161920;
+  border: 1px solid #32394a;
+  border-radius: 7px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.72);
+  flex-direction: column;
+  gap: 2px;
+}
+
+.voxl-file-dropdown.open {
+  display: flex;
+}
+
+.voxl-file-group-label {
+  padding: 0.25rem 0.5rem 0.12rem;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
+
+.voxl-file-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.42rem 0.55rem;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e5e7eb;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.voxl-file-item:hover {
+  color: #ffffff;
+  background-color: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.voxl-file-item.amber {
+  color: #fde68a;
+}
+
+.voxl-file-hint {
+  font-size: 10px;
+  font-weight: 600;
+  color: #6b7280;
+}
+
+.voxl-file-divider {
+  height: 1px;
+  margin: 0.24rem 0.3rem;
+  background-color: #272d3a;
+}
+
+/* =====================================================================
+   CTRL+K QUICK COMMAND PALETTE MODAL
+   ===================================================================== */
+
+.voxl-cmd-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 280;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 10vh;
+  background-color: rgba(8, 10, 14, 0.72);
+  backdrop-filter: blur(3px);
+}
+
+.voxl-cmd-modal {
+  width: min(620px, 92vw);
+  max-height: 72vh;
+  display: flex;
+  flex-direction: column;
+  background-color: #161920;
+  border: 1px solid rgba(245, 158, 11, 0.48);
+  border-radius: 8px;
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.78);
+  overflow: hidden;
+}
+
+.voxl-cmd-head {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.65rem 0.8rem;
+  background-color: #111318;
+  border-bottom: 1px solid #262c38;
+}
+
+.voxl-cmd-kicker {
+  padding: 0.16rem 0.42rem;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #121417;
+  background-color: #f59e0b;
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+
+.voxl-cmd-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.25rem 0.2rem;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #f8fafc;
+  background: transparent;
+  border: none;
+  outline: none;
+}
+
+.voxl-cmd-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 0.35rem;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.voxl-cmd-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+  text-align: left;
+  color: #e5e7eb;
+}
+
+.voxl-cmd-item.active,
+.voxl-cmd-item:hover {
+  background-color: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.voxl-cmd-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.voxl-cmd-item-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voxl-cmd-item-sub {
+  font-size: 11px;
+  color: #9ca3af;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voxl-cmd-item-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
+
+.voxl-cmd-badge {
+  padding: 2px 6px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  border-radius: 3px;
+  color: #cbd5e1;
+  background-color: #212633;
+  border: 1px solid #303747;
+}
+
+.voxl-cmd-badge.extension {
+  color: #fef3c7;
+  background-color: rgba(245, 158, 11, 0.2);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.voxl-cmd-badge.object {
+  color: #bae6fd;
+  background-color: rgba(14, 165, 233, 0.16);
+  border-color: rgba(14, 165, 233, 0.4);
+}
+
+.voxl-cmd-badge.template {
+  color: #a7f3d0;
+  background-color: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.voxl-cmd-empty {
+  padding: 1.5rem 1rem;
+  text-align: center;
+  font-size: 12px;
+  color: #9ca3af;
+}
+
+.voxl-cmd-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.45rem 0.8rem;
+  font-size: 10.5px;
+  color: #6b7280;
+  background-color: #111318;
+  border-top: 1px solid #262c38;
+}
+
+/* =====================================================================
+   HOVER-TO-EXPAND MINIMAL RAILS EVERYWHERE + SCRATCH EXTENSIONS GALLERY
+   ===================================================================== */
+
+/* 1. SCRATCH LOGIC: Hover-to-Expand Left Toolbox & Right Inspector */
+.vx-bws-body.vx-bws-body-hoverable {
+  position: relative;
+  display: flex;
+  flex: 1 1 0%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-canvas-area {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 56px;
+  margin-right: 44px;
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 38;
+  width: 56px;
+  grid-template-columns: 56px 0fr;
+  transition: width 180ms ease, box-shadow 180ms ease;
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:hover,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette.pinned,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:focus-within {
+  width: 388px;
+  grid-template-columns: 138px 1fr;
+  box-shadow: 12px 0 36px rgba(0, 0, 0, 0.58);
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(:hover):not(.pinned):not(:focus-within) .vx-bws-flyout {
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(:hover):not(.pinned):not(:focus-within) .vx-bws-cat-btn {
+  justify-content: center;
+  gap: 0.22rem;
+  padding: 0.44rem 0.2rem;
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(:hover):not(.pinned):not(:focus-within) .vx-bws-cat-label,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(:hover):not(.pinned):not(:focus-within) .vx-bws-cat-count,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(:hover):not(.pinned):not(:focus-within) .vx-bws-add-ext-label {
+  display: none;
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-cat-short {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:hover .vx-bws-cat-short,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette.pinned .vx-bws-cat-short,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:focus-within .vx-bws-cat-short {
+  display: none;
+}
+
+.vx-bws-flyout-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.45rem 0.55rem 0.2rem;
+}
+
+.vx-bws-add-ext-rail-btn {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  padding: 0.5rem 0.4rem;
+  font-size: 11px;
+  font-weight: 800;
+  color: #121417;
+  background-color: #f59e0b;
+  border: 1px solid #fbbf24;
+  border-radius: 5px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.vx-bws-add-ext-rail-btn:hover {
+  background-color: #fbbf24;
+}
+
+.vx-bws-add-ext-plus {
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+/* Scratch Right Inspector Hover Rail */
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 38;
+  width: 44px;
+  padding: 0;
+  overflow: hidden;
+  transition: width 180ms ease, box-shadow 180ms ease;
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:hover,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.pinned,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:focus-within {
+  width: 328px;
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.58);
+}
+
+.vx-bws-insp-rail {
+  width: 44px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.55rem 0.25rem;
+  background-color: #16191f;
+  flex-shrink: 0;
+}
+
+.vx-bws-insp-rail-btn {
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #9ca3af;
+  background-color: #1e222b;
+  border: 1px solid #2e3442;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.vx-bws-insp-rail-btn.active {
+  color: #121417;
+  background-color: #f59e0b;
+  border-color: #fbbf24;
+}
+
+.vx-bws-insp-expanded {
+  display: none;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.65rem;
+  width: 328px;
+  height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:hover .vx-bws-insp-rail,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.pinned .vx-bws-insp-rail,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:focus-within .vx-bws-insp-rail {
+  display: none;
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:hover .vx-bws-insp-expanded,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.pinned .vx-bws-insp-expanded,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:focus-within .vx-bws-insp-expanded {
+  display: flex;
+}
+
+/* Scratch Search Disabled-Extension Hints */
+.vx-bws-ext-hints {
+  margin-top: 0.65rem;
+  padding: 0.5rem;
+  background-color: #151820;
+  border: 1px dashed rgba(245, 158, 11, 0.45);
+  border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.vx-bws-ext-hints-head {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fbbf24;
+}
+
+.vx-bws-ext-hint-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.38rem 0.48rem;
+  font-size: 11px;
+  color: #e5e7eb;
+  background-color: #1d212b;
+  border: 1px solid #2e3442;
+  border-radius: 4px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.vx-bws-ext-hint-btn:hover {
+  border-color: #f59e0b;
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+.vx-bws-ext-hint-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.vx-bws-ext-hint-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.vx-bws-ext-hint-text small {
+  font-size: 9.5px;
+  color: #9ca3af;
+}
+
+/* Scratch Extensions Gallery Modal */
+.vx-bws-ext-modal {
+  width: min(860px, 94vw);
+  max-height: 86vh;
+}
+
+.vx-bws-ext-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  padding-top: 0.25rem;
+}
+
+@media (max-width: 780px) {
+  .vx-bws-ext-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.vx-bws-ext-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.68rem;
+  background-color: #14171e;
+  border: 1px solid #2b313e;
+  border-top: 3px solid var(--ext-accent, #f59e0b);
+  border-radius: 6px;
+}
+
+.vx-bws-ext-card.added {
+  background-color: rgba(245, 158, 11, 0.06);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.vx-bws-ext-card-top {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.vx-bws-ext-code {
+  width: 34px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 900;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #ffffff;
+  border-radius: 4px;
+  flex-shrink: 0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.vx-bws-ext-title-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.vx-bws-ext-title-col strong {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #f8fafc;
+}
+
+.vx-bws-ext-title-col span,
+.vx-bws-ext-title-col small {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: #9ca3af;
+}
+
+.vx-bws-ext-desc {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #cbd5e1;
+  flex: 1 1 auto;
+}
+
+.vx-bws-ext-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding-top: 0.25rem;
+}
+
+.vx-bws-ext-status {
+  font-size: 10px;
+  font-weight: 700;
+  color: #34d399;
+}
+
+/* 2. TERRAIN MAKER: Hover-to-Expand Right Inspector Drawer */
+.vx-tm-right-drawer {
+  width: 44px;
+  transition: width 180ms ease, box-shadow 180ms ease;
+}
+
+.vx-tm-right-drawer:hover,
+.vx-tm-right-drawer.pinned,
+.vx-tm-right-drawer:focus-within {
+  width: 326px;
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.65);
+}
+
+.vx-tm-right-rail {
+  width: 44px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.55rem 0.25rem;
+  background-color: #121417;
+}
+
+.vx-tm-rail-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  border: 2px solid #f59e0b;
+  flex-shrink: 0;
+}
+
+.vx-tm-rail-btn {
+  width: 34px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #9ca3af;
+  background-color: #1a1e26;
+  border: 1px solid #2b313e;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.vx-tm-rail-btn.active {
+  color: #121417;
+  background-color: #f59e0b;
+  border-color: #fbbf24;
+}
+
+.vx-tm-drawer-expanded {
+  display: none;
+  flex-direction: column;
+  width: 326px;
+  height: 100%;
+  min-height: 0;
+}
+
+.vx-tm-right-drawer:hover .vx-tm-right-rail,
+.vx-tm-right-drawer.pinned .vx-tm-right-rail,
+.vx-tm-right-drawer:focus-within .vx-tm-right-rail {
+  display: none;
+}
+
+.vx-tm-right-drawer:hover .vx-tm-drawer-expanded,
+.vx-tm-right-drawer.pinned .vx-tm-drawer-expanded,
+.vx-tm-right-drawer:focus-within .vx-tm-drawer-expanded {
+  display: flex;
+}
+
+.vx-tm-drawer-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.vx-tm-drawer-title {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: #f59e0b;
+}
+
+/* 3. ENTITY MAKER & ANIMATOR: Hover-to-Expand Left, Right & Bottom Timeline */
+.vx-em-left-panel {
+  width: 44px;
+  padding: 0;
+  overflow: hidden;
+  transition: width 180ms ease, box-shadow 180ms ease;
+}
+
+.vx-em-left-panel:hover,
+.vx-em-left-panel.pinned,
+.vx-em-left-panel:focus-within {
+  width: 256px;
+  box-shadow: 12px 0 36px rgba(0, 0, 0, 0.6);
+}
+
+.vx-em-right-panel {
+  width: 44px;
+  overflow: hidden;
+  transition: width 180ms ease, box-shadow 180ms ease;
+}
+
+.vx-em-right-panel:hover,
+.vx-em-right-panel.pinned,
+.vx-em-right-panel:focus-within {
+  width: 318px;
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.62);
+}
+
+.vx-em-panel-rail {
+  width: 44px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.55rem 0.25rem;
+  background-color: #121417;
+  box-sizing: border-box;
+}
+
+.vx-em-rail-chip {
+  width: 34px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 800;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: #9ca3af;
+  background-color: #1b1f27;
+  border: 1px solid #2b313e;
+  border-radius: 4px;
+}
+
+.vx-em-rail-chip.active {
+  color: #121417;
+  background-color: #f59e0b;
+  border-color: #fbbf24;
+}
+
+.vx-em-rail-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  border: 2px solid #f59e0b;
+  flex-shrink: 0;
+}
+
+.vx-em-panel-expanded {
+  display: none;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.6rem;
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+.vx-em-left-panel:hover .vx-em-panel-rail,
+.vx-em-left-panel.pinned .vx-em-panel-rail,
+.vx-em-left-panel:focus-within .vx-em-panel-rail,
+.vx-em-right-panel:hover .vx-em-panel-rail,
+.vx-em-right-panel.pinned .vx-em-panel-rail,
+.vx-em-right-panel:focus-within .vx-em-panel-rail {
+  display: none;
+}
+
+.vx-em-left-panel:hover .vx-em-panel-expanded,
+.vx-em-left-panel.pinned .vx-em-panel-expanded,
+.vx-em-left-panel:focus-within .vx-em-panel-expanded,
+.vx-em-right-panel:hover .vx-em-panel-expanded,
+.vx-em-right-panel.pinned .vx-em-panel-expanded,
+.vx-em-right-panel:focus-within .vx-em-panel-expanded {
+  display: flex;
+}
+
+.vx-em-panel-pin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid #2a2f3a;
+}
+
+/* Entity Maker Bottom Timeline Hover Dock */
+.vx-em-timeline-dock {
+  left: calc(0.75rem + 56px);
+  right: calc(0.75rem + 56px);
+  padding: 0.36rem 0.65rem;
+  transition: box-shadow 180ms ease;
+}
+
+.vx-em-tl-summary-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.vx-em-tl-expanded {
+  display: none;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid #2a2f3a;
+}
+
+.vx-em-timeline-dock:hover .vx-em-tl-expanded,
+.vx-em-timeline-dock.pinned .vx-em-tl-expanded,
+.vx-em-timeline-dock:focus-within .vx-em-tl-expanded {
+  display: flex;
+}
+
+/* 4. BEHAVIORS WORKBENCH: Hover-to-Expand Left & Right Edge Columns */
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable.active {
+  display: flex;
+  position: absolute;
+}
+
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-center {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 44px;
+  margin-right: 44px;
+}
+
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 34;
+  width: 44px;
+  transition: width 180ms ease, box-shadow 180ms ease;
+}
+
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.left {
+  left: 0;
+}
+
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.right {
+  right: 0;
+}
+
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:hover,
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.pinned,
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:focus-within {
+  width: 318px;
+  box-shadow: 0 0 36px rgba(0, 0, 0, 0.62);
+}
+
+.voxl-fs-col-expanded {
+  display: none;
+  flex-direction: column;
+  width: 318px;
+  height: 100%;
+  overflow: hidden;
+}
+
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:hover .voxl-dock-minimal-rail,
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.pinned .voxl-dock-minimal-rail,
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:focus-within .voxl-dock-minimal-rail {
+  display: none;
+}
+
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:hover .voxl-fs-col-expanded,
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.pinned .voxl-fs-col-expanded,
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:focus-within .voxl-fs-col-expanded {
+  display: flex;
+}
 

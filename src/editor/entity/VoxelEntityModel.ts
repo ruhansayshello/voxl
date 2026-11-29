@@ -141,7 +141,8 @@ export type EntityBehaviorTypeId =
   | 'buoyancy_float'
   | 'destructible_split'
   | 'thruster'
-  | 'animation_player';
+  | 'animation_player'
+  | 'follow_camera';
 
 export interface EntityBehaviorConfig {
   id: string;
@@ -204,6 +205,97 @@ export function setPartVoxel(
   part.voxels[idx] = clamped;
   part.dirty = true;
   return true;
+}
+
+export interface VoxelPartSnapshot {
+  sizeX: number;
+  sizeY: number;
+  sizeZ: number;
+  pivot: [number, number, number];
+  voxels: Uint8Array;
+}
+
+export function clonePartSnapshot(part: VoxelPart): VoxelPartSnapshot {
+  return {
+    sizeX: part.sizeX,
+    sizeY: part.sizeY,
+    sizeZ: part.sizeZ,
+    pivot: [part.pivot[0], part.pivot[1], part.pivot[2]],
+    voxels: new Uint8Array(part.voxels),
+  };
+}
+
+/**
+ * Seamlessly expands a `VoxelPart`'s local grid in all 6 directions (+/-X, +/-Y, +/-Z) whenever
+ * a creator sculpts past its current edges, shifting `part.pivot` by the negative-side growth so
+ * all existing voxels stay locked at their exact 3D world positions with zero jump.
+ */
+export function expandPartBoundsToInclude(
+  part: VoxelPart,
+  minX: number,
+  minY: number,
+  minZ: number,
+  maxX: number,
+  maxY: number,
+  maxZ: number,
+  maxAxisLimit = 64
+): { shiftX: number; shiftY: number; shiftZ: number } {
+  const shiftX = minX < 0 ? -minX : 0;
+  const shiftY = minY < 0 ? -minY : 0;
+  const shiftZ = minZ < 0 ? -minZ : 0;
+
+  const targetSX = Math.min(maxAxisLimit, Math.max(part.sizeX + shiftX, maxX + shiftX + 1));
+  const targetSY = Math.min(maxAxisLimit, Math.max(part.sizeY + shiftY, maxY + shiftY + 1));
+  const targetSZ = Math.min(maxAxisLimit, Math.max(part.sizeZ + shiftZ, maxZ + shiftZ + 1));
+
+  const actualShiftX = Math.min(shiftX, Math.max(0, targetSX - part.sizeX));
+  const actualShiftY = Math.min(shiftY, Math.max(0, targetSY - part.sizeY));
+  const actualShiftZ = Math.min(shiftZ, Math.max(0, targetSZ - part.sizeZ));
+
+  if (
+    targetSX === part.sizeX &&
+    targetSY === part.sizeY &&
+    targetSZ === part.sizeZ &&
+    actualShiftX === 0 &&
+    actualShiftY === 0 &&
+    actualShiftZ === 0
+  ) {
+    return { shiftX: 0, shiftY: 0, shiftZ: 0 };
+  }
+
+  const nextVoxels = new Uint8Array(targetSX * targetSY * targetSZ);
+  const oldSX = part.sizeX;
+  const oldSY = part.sizeY;
+  const oldSZ = part.sizeZ;
+
+  for (let y = 0; y < oldSY; y++) {
+    const ny = y + actualShiftY;
+    if (ny < 0 || ny >= targetSY) continue;
+    const oldYOff = y * oldSX * oldSZ;
+    const newYOff = ny * targetSX * targetSZ;
+    for (let z = 0; z < oldSZ; z++) {
+      const nz = z + actualShiftZ;
+      if (nz < 0 || nz >= targetSZ) continue;
+      const oldZOff = oldYOff + z * oldSX;
+      const newZOff = newYOff + nz * targetSX;
+      for (let x = 0; x < oldSX; x++) {
+        const nx = x + actualShiftX;
+        if (nx < 0 || nx >= targetSX) continue;
+        nextVoxels[newZOff + nx] = part.voxels[oldZOff + x];
+      }
+    }
+  }
+
+  part.sizeX = targetSX;
+  part.sizeY = targetSY;
+  part.sizeZ = targetSZ;
+  part.voxels = nextVoxels;
+  part.pivot[0] += actualShiftX;
+  part.pivot[1] += actualShiftY;
+  part.pivot[2] += actualShiftZ;
+  part.dirty = true;
+
+  return { shiftX: actualShiftX, shiftY: actualShiftY, shiftZ: actualShiftZ };
 }
 
 export function fillPartBox(

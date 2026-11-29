@@ -14,7 +14,7 @@ import {
   GameVariables,
   ScratchBlockStack,
 } from './ScratchBlocks';
-import { createPresetVoxelModels, VoxelModel } from './VoxelModel';
+import { createPresetVoxelModels, VoxelModel, VoxelModelClipRange } from './VoxelModel';
 
 export interface VoxlGameEntity extends BehaviorEntityState {
   modelId: string;
@@ -66,7 +66,7 @@ export function createDefaultGameProject(world: VoxelWorld): VoxlGameProject {
         }),
         createBehaviorInstance('topDown', {
           moveSpeed: 10.5,
-          turnSmoothing: 12.0,
+          turnSmoothing: 2.8,
         }),
         createBehaviorInstance('debrisOnDestroy', {
           collapseThreshold: 10,
@@ -135,8 +135,8 @@ export function createDefaultGameProject(world: VoxelWorld): VoxlGameProject {
       hp: 50,
       maxHp: 50,
       active: true,
-      animTime: 0.4,
-      currentFrame: 1,
+      animTime: 0,
+      currentFrame: 0,
       collisionRadius: 1.35,
       behaviors: [
         createBehaviorInstance('hover', {
@@ -259,6 +259,147 @@ export function createDefaultGameProject(world: VoxelWorld): VoxlGameProject {
   };
 }
 
+export function createEmptyGameProject(name = 'Untitled Voxel Game'): VoxlGameProject {
+  return {
+    name: name.trim() || 'Untitled Voxel Game',
+    models: {},
+    entities: [],
+    variables: {
+      score: 0,
+      crystals: 0,
+      energy: 0,
+    },
+  };
+}
+
+export interface TriggerAnimationOptions {
+  speed?: number;
+  loop?: boolean;
+}
+
+/**
+ * Resolves a named clip (by ID or case-insensitive name) from a VoxelModel,
+ * falling back to the entity's Animation Player default clip or full model frames.
+ */
+function resolveModelClipRange(
+  entity: BehaviorEntityState,
+  model: VoxelModel,
+  clipNameOrId?: string | null
+): { clipId: string; startFrame: number; frameCount: number; fps: number } {
+  const clipsMap = model.clips || {};
+  const clipEntries = Object.entries(clipsMap);
+  const query = (clipNameOrId || '').trim();
+  const qLower = query.toLowerCase();
+
+  let matched: [string, VoxelModelClipRange] | undefined;
+
+  if (query && qLower !== 'default' && qLower !== 'first' && qLower !== 'any') {
+    matched =
+      clipEntries.find(([id]) => id.toLowerCase() === qLower) ||
+      clipEntries.find(([, c]) => c.name.trim().toLowerCase() === qLower) ||
+      clipEntries.find(
+        ([id, c]) => id.toLowerCase().includes(qLower) || c.name.toLowerCase().includes(qLower)
+      );
+  } else {
+    const animBeh = entity.behaviors.find((b) => b.enabled && b.type === 'animationPlayer');
+    if (animBeh?.clipId && clipsMap[animBeh.clipId]) {
+      matched = [animBeh.clipId, clipsMap[animBeh.clipId]];
+    } else if (clipEntries.length > 0) {
+      matched = clipEntries[0];
+    }
+  }
+
+  if (matched) {
+    const [clipId, clip] = matched;
+    return {
+      clipId,
+      startFrame: Math.max(0, Math.min(model.frames.length - 1, clip.startFrame)),
+      frameCount: Math.max(1, Math.min(model.frames.length - clip.startFrame, clip.frameCount)),
+      fps: Math.max(1, clip.fps || model.fps || 6),
+    };
+  }
+
+  return {
+    clipId: '',
+    startFrame: 0,
+    frameCount: Math.max(1, model.frames.length),
+    fps: Math.max(1, model.fps || 6),
+  };
+}
+
+/**
+ * Explicitly starts an entity's animation when called from Scratch Logic.
+ * Animations NEVER play continuously on their own unless triggered through this function.
+ */
+export function triggerEntityAnimation(
+  entity: BehaviorEntityState,
+  model: VoxelModel | undefined,
+  clipNameOrId = 'default',
+  options?: TriggerAnimationOptions
+): boolean {
+  if (!model || model.frames.length <= 1) {
+    entity.animPlaying = false;
+    entity.activeAnimClipId = null;
+    entity.currentFrame = 0;
+    return false;
+  }
+
+  const animBeh = entity.behaviors.find((b) => b.enabled && b.type === 'animationPlayer');
+  const defaultSpeed = animBeh ? Math.max(0.1, animBeh.params.speed ?? 1.0) : 1.0;
+  const speed = Math.max(0.1, options?.speed ?? defaultSpeed);
+  const loop = Boolean(options?.loop);
+  const range = resolveModelClipRange(entity, model, clipNameOrId);
+
+  entity.animPlaying = true;
+  entity.activeAnimClipId = range.clipId;
+  entity.animLoop = loop;
+  entity.animSpeed = speed;
+  entity.animTime = 0;
+  entity.currentFrame = range.startFrame;
+  return true;
+}
+
+/**
+ * Immediately stops any active Scratch-triggered animation and returns the entity to frame 0.
+ */
+export function stopEntityAnimation(entity: BehaviorEntityState): void {
+  entity.animPlaying = false;
+  entity.activeAnimClipId = null;
+  entity.animLoop = false;
+  entity.animSpeed = 1.0;
+  entity.animTime = 0;
+  entity.currentFrame = 0;
+}
+
+/**
+ * Advances an entity's animation ONLY if Scratch Logic explicitly triggered it (`entity.animPlaying === true`).
+ * One-shot animations play cleanly from start to finish and stop back on frame 0.
+ */
+export function stepEntityAnimationPlayback(
+  entity: BehaviorEntityState,
+  model: VoxelModel | undefined,
+  dt: number
+): void {
+  if (!entity.animPlaying || !model || model.frames.length <= 1) {
+    return;
+  }
+
+  const range = resolveModelClipRange(entity, model, entity.activeAnimClipId);
+  const speed = Math.max(0.1, entity.animSpeed ?? 1.0);
+  entity.animTime += dt * range.fps * speed;
+
+  const rawOffset = Math.floor(entity.animTime);
+  if (entity.animLoop) {
+    const localFrame = ((rawOffset % range.frameCount) + range.frameCount) % range.frameCount;
+    entity.currentFrame = Math.min(model.frames.length - 1, range.startFrame + localFrame);
+  } else if (rawOffset >= range.frameCount) {
+    // One-shot animation finished cleanly — stop playing and hold rest pose frame 0
+    stopEntityAnimation(entity);
+  } else {
+    entity.currentFrame = Math.min(model.frames.length - 1, range.startFrame + Math.max(0, rawOffset));
+  }
+}
+
 export function resetProjectPlayState(project: VoxlGameProject, world: VoxelWorld): void {
   project.variables.score = 0;
   project.variables.crystals = 0;
@@ -282,6 +423,7 @@ export function resetProjectPlayState(project: VoxlGameProject, world: VoxelWorl
     ent.hp = ent.maxHp;
     ent.active = true;
     ent.lastCollisionByEntityId = {};
+    stopEntityAnimation(ent);
   }
 }
 
@@ -304,6 +446,12 @@ export function mergeBlockEffects(
   if (source.shaderOverride) {
     target.shaderOverride = source.shaderOverride;
   }
+  if (source.animationCommands && source.animationCommands.length > 0) {
+    if (!target.animationCommands) target.animationCommands = [];
+    for (let i = 0; i < source.animationCommands.length; i++) {
+      target.animationCommands.push(source.animationCommands[i]);
+    }
+  }
   for (let i = 0; i < source.triggeredStackIds.length; i++) {
     target.triggeredStackIds.push(source.triggeredStackIds[i]);
   }
@@ -311,7 +459,7 @@ export function mergeBlockEffects(
 
 /**
  * Steps the entire game project for one frame (`dt` seconds):
- * 1. Updates entity animation frames from their VoxelModel FPS
+ * 1. Steps Scratch-triggered entity animations ONLY when explicitly active (`ent.animPlaying === true`)
  * 2. When `isPlaying` is true, runs GDevelop-style Behaviors and checks 3D entity collisions
  * 3. Fires Scratch-style Event-Condition-Action block stacks on collisions, key triggers, or pulse timers
  */
@@ -331,68 +479,20 @@ export function stepGameProjectRuntime(
     voxelPillars: [],
     debrisBursts: [],
     bannerMessage: null,
+    animationCommands: [],
     triggeredStackIds: [],
   };
 
-  // Step animations and behaviors
+  // Step Scratch-triggered animations (NEVER continuous auto-looping!) and entity behaviors
   for (let i = 0; i < project.entities.length; i++) {
     const ent = project.entities[i];
     if (!ent.active) continue;
 
     const model = project.models[ent.modelId];
-    if (model && model.frames.length > 1) {
-      const animBehaviors = ent.behaviors.filter(
-        (b) => b.enabled && b.type === 'animationPlayer'
-      );
-      if (animBehaviors.length > 0) {
-        const isMoving =
-          Math.hypot(ent.velocity[0], ent.velocity[2]) > 0.25 ||
-          (ent.tag === 'player' && isPlaying && Math.hypot(input.moveX, input.moveZ) > 0.05);
-        const isJumping = !ent.grounded;
-        const actionPressed = input.actionPressed || justPressedKeys.includes('e');
-
-        // Pick highest-priority matching Animation Player behavior
-        let activeBeh = isPlaying
-          ? animBehaviors.find((b) => Math.round(b.params.triggerMode ?? 0) === 3 && actionPressed) ||
-            animBehaviors.find((b) => Math.round(b.params.triggerMode ?? 0) === 2 && isJumping) ||
-            animBehaviors.find((b) => Math.round(b.params.triggerMode ?? 0) === 1 && isMoving) ||
-            animBehaviors.find((b) => Math.round(b.params.triggerMode ?? 0) === 0)
-          : animBehaviors.find((b) => Math.round(b.params.triggerMode ?? 0) === 0) || animBehaviors[0];
-
-        if (activeBeh) {
-          const speed = Math.max(0.1, activeBeh.params.speed ?? 1.0);
-          const clipList = model.clips ? Object.values(model.clips) : [];
-          const clip =
-            (activeBeh.clipId && model.clips ? model.clips[activeBeh.clipId] : undefined) ||
-            clipList[0];
-          const startFrame = clip ? clip.startFrame : 0;
-          const frameCount = clip ? Math.max(1, clip.frameCount) : model.frames.length;
-          const fps = clip ? clip.fps : model.fps;
-          const shouldLoop = clip ? clip.loop : true;
-
-          ent.animTime += dt * fps * speed;
-          const rawOffset = Math.floor(ent.animTime);
-          const localFrame = shouldLoop
-            ? ((rawOffset % frameCount) + frameCount) % frameCount
-            : Math.min(frameCount - 1, Math.max(0, rawOffset));
-          ent.currentFrame = Math.min(model.frames.length - 1, startFrame + localFrame);
-        }
-      } else {
-        const isMoving =
-          ent.tag !== 'player' ||
-          !isPlaying ||
-          Math.hypot(input.moveX, input.moveZ) > 0.05 ||
-          !ent.grounded;
-        if (isMoving) {
-          ent.animTime += dt * model.fps;
-          ent.currentFrame = Math.floor(ent.animTime) % model.frames.length;
-        } else {
-          ent.currentFrame = 0;
-        }
-      }
-    }
-
     if (isPlaying) {
+      if (ent.animPlaying) {
+        stepEntityAnimationPlayback(ent, model, dt);
+      }
       stepEntityBehaviors(ent, dt, timeSec, input, world);
     } else {
       for (let b = 0; b < ent.behaviors.length; b++) {
@@ -482,6 +582,22 @@ export function stepGameProjectRuntime(
     }
   }
 
+  if (combinedEffects.animationCommands && combinedEffects.animationCommands.length > 0) {
+    for (let c = 0; c < combinedEffects.animationCommands.length; c++) {
+      const cmd = combinedEffects.animationCommands[c];
+      const ent = project.entities.find((e) => e.id === cmd.entityId);
+      if (!ent) continue;
+      if (cmd.stop) {
+        stopEntityAnimation(ent);
+      } else {
+        triggerEntityAnimation(ent, project.models[ent.modelId], cmd.clipName, {
+          speed: cmd.speed,
+          loop: cmd.loop,
+        });
+      }
+    }
+  }
+
   return combinedEffects;
 }
 
@@ -504,7 +620,7 @@ export function triggerSingleStackNow(
   const target =
     project.entities.find((e) => e.tag === (stack.event.paramString as EventTriggerType | string)) ||
     entity;
-  return evaluateEntityBlockStacks(
+  const fx = evaluateEntityBlockStacks(
     [stack],
     stack.event.type,
     stack.event.paramString,
@@ -514,4 +630,18 @@ export function triggerSingleStackNow(
     nowMs,
     true
   );
+  if (fx.animationCommands && fx.animationCommands.length > 0) {
+    for (let c = 0; c < fx.animationCommands.length; c++) {
+      const cmd = fx.animationCommands[c];
+      if (cmd.stop) {
+        stopEntityAnimation(entity);
+      } else {
+        triggerEntityAnimation(entity, project.models[entity.modelId], cmd.clipName, {
+          speed: cmd.speed,
+          loop: cmd.loop,
+        });
+      }
+    }
+  }
+  return fx;
 }

@@ -124,7 +124,7 @@ export class TerrainMakerUI {
 
   // UI state
   private leftStripPinned = false;
-  private rightDrawerCollapsed = false;
+  private rightDrawerPinned = false;
   private activeInspectorSection: 'brush' | 'palette' | 'generator' = 'brush';
   private selectedPaletteCategory: TerrainMaterialCategoryId | 'all' = 'all';
   private paletteSearchQuery = '';
@@ -594,44 +594,55 @@ export class TerrainMakerUI {
           </div>
         </div>
 
-        <!-- 3. COLLAPSIBLE RIGHT INSPECTOR DRAWER -->
+        <!-- 3. AUTO-COLLAPSING HOVER-TO-EXPAND RIGHT INSPECTOR DRAWER (44px rail -> 326px on hover/pin) -->
         <aside class="vx-tm-right-drawer ${
-          this.rightDrawerCollapsed ? 'collapsed' : ''
+          this.rightDrawerPinned ? 'pinned' : ''
         }" aria-label="Terrain Maker Inspector">
-          <div class="vx-tm-drawer-header">
-            <button type="button" class="vx-tm-collapse-toggle" id="vx-tm-toggle-right" title="Toggle Terrain Inspector Drawer">
-              ${this.rightDrawerCollapsed ? '&lt; INSPECTOR' : 'TERRAIN MAKER INSPECTOR &gt;'}
-            </button>
-            ${
-              !this.rightDrawerCollapsed
-                ? `<div class="vx-tm-sec-tabs">
-                    <button type="button" class="vx-tm-sec-tab ${
-                      this.activeInspectorSection === 'brush' ? 'active' : ''
-                    }" data-tm-sec="brush">Brush</button>
-                    <button type="button" class="vx-tm-sec-tab ${
-                      this.activeInspectorSection === 'palette' ? 'active' : ''
-                    }" data-tm-sec="palette">255 Materials</button>
-                    <button type="button" class="vx-tm-sec-tab ${
-                      this.activeInspectorSection === 'generator' ? 'active' : ''
-                    }" data-tm-sec="generator">World Gen</button>
-                  </div>`
-                : ''
-            }
+          <div class="vx-tm-right-rail" aria-hidden="true">
+            <span class="vx-tm-rail-swatch" style="background:${activeMat.hex}" title="Active Material: ${this.escapeHtml(activeMat.name)}"></span>
+            <button type="button" class="vx-tm-rail-btn ${
+              this.activeInspectorSection === 'brush' ? 'active' : ''
+            }" data-tm-sec="brush" title="Brush Settings (Hover to expand)">BRS</button>
+            <button type="button" class="vx-tm-rail-btn ${
+              this.activeInspectorSection === 'palette' ? 'active' : ''
+            }" data-tm-sec="palette" title="255 Materials Palette (Hover to expand)">MAT</button>
+            <button type="button" class="vx-tm-rail-btn ${
+              this.activeInspectorSection === 'generator' ? 'active' : ''
+            }" data-tm-sec="generator" title="Procedural World Generator (Hover to expand)">GEN</button>
           </div>
+          <div class="vx-tm-drawer-expanded">
+            <div class="vx-tm-drawer-header">
+              <div class="vx-tm-drawer-title-row">
+                <span class="vx-tm-drawer-title">TERRAIN INSPECTOR</span>
+                <button type="button" class="vx-tm-pin-btn ${
+                  this.rightDrawerPinned ? 'active' : ''
+                }" id="vx-tm-pin-right" title="Pin Terrain Inspector Open">
+                  ${this.rightDrawerPinned ? 'PINNED' : 'PIN'}
+                </button>
+              </div>
+              <div class="vx-tm-sec-tabs">
+                <button type="button" class="vx-tm-sec-tab ${
+                  this.activeInspectorSection === 'brush' ? 'active' : ''
+                }" data-tm-sec="brush">Brush</button>
+                <button type="button" class="vx-tm-sec-tab ${
+                  this.activeInspectorSection === 'palette' ? 'active' : ''
+                }" data-tm-sec="palette">255 Materials</button>
+                <button type="button" class="vx-tm-sec-tab ${
+                  this.activeInspectorSection === 'generator' ? 'active' : ''
+                }" data-tm-sec="generator">World Gen</button>
+              </div>
+            </div>
 
-          ${
-            !this.rightDrawerCollapsed
-              ? `<div class="vx-tm-drawer-body">
-                  ${
-                    this.activeInspectorSection === 'brush'
-                      ? this.renderBrushSettingsPanel(activeMat)
-                      : this.activeInspectorSection === 'palette'
-                        ? this.renderMaterialPalettePanel(activeMat, filteredMaterials)
-                        : this.renderProceduralGeneratorPanel()
-                  }
-                </div>`
-              : ''
-          }
+            <div class="vx-tm-drawer-body">
+              ${
+                this.activeInspectorSection === 'brush'
+                  ? this.renderBrushSettingsPanel(activeMat)
+                  : this.activeInspectorSection === 'palette'
+                    ? this.renderMaterialPalettePanel(activeMat, filteredMaterials)
+                    : this.renderProceduralGeneratorPanel()
+              }
+            </div>
+          </div>
         </aside>
       </div>
     `;
@@ -939,11 +950,11 @@ export class TerrainMakerUI {
         this.render();
       });
 
-    // Right Drawer Collapse Toggle
+    // Right Drawer Pin Toggle
     this.container
-      .querySelector<HTMLElement>('#vx-tm-toggle-right')
+      .querySelector<HTMLElement>('#vx-tm-pin-right')
       ?.addEventListener('click', () => {
-        this.rightDrawerCollapsed = !this.rightDrawerCollapsed;
+        this.rightDrawerPinned = !this.rightDrawerPinned;
         this.render();
       });
 

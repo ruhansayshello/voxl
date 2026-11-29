@@ -24,7 +24,9 @@ export type ActionType =
   | 'damageEntity'
   | 'healEntity'
   | 'relocateCollectible'
-  | 'showHudBanner';
+  | 'showHudBanner'
+  | 'playAnimation'
+  | 'stopAnimation';
 
 export interface ScratchEventBlock {
   type: EventTriggerType;
@@ -69,6 +71,13 @@ export interface BlockExecutionEffects {
   debrisBursts: Array<{ x: number; y: number; z: number; count: number; colorHex: number }>;
   bannerMessage: string | null;
   shaderOverride?: 'potato' | 'lambert';
+  animationCommands?: Array<{
+    entityId: string;
+    clipName: string;
+    speed: number;
+    loop: boolean;
+    stop?: boolean;
+  }>;
   triggeredStackIds: string[];
 }
 
@@ -249,6 +258,24 @@ export const SCRATCH_PALETTE_CATALOG: ScratchPaletteItem[] = [
     actionTemplate: { type: 'setVariable', variableName: 'energy', amount: 100 },
   },
   {
+    id: 'pal_act_play_anim',
+    category: 'looks',
+    kind: 'action',
+    badge: 'ANIM',
+    label: 'Play Animation [default] Once',
+    color: '#6d4aff',
+    actionTemplate: { type: 'playAnimation', amount: 1.0, textParam: 'default' },
+  },
+  {
+    id: 'pal_act_stop_anim',
+    category: 'looks',
+    kind: 'action',
+    badge: 'ANIM',
+    label: 'Stop Animation',
+    color: '#6d4aff',
+    actionTemplate: { type: 'stopAnimation', amount: 0 },
+  },
+  {
     id: 'pal_act_damage',
     category: 'variables',
     kind: 'action',
@@ -424,6 +451,16 @@ export const ACTION_BLOCK_LABELS: Record<ActionType, { badge: string; label: str
     label: 'Set Shader / Broadcast HUD Log',
     color: '#6d4aff',
   },
+  playAnimation: {
+    badge: 'ANIM',
+    label: 'Play Animation Clip',
+    color: '#6d4aff',
+  },
+  stopAnimation: {
+    badge: 'ANIM',
+    label: 'Stop Animation',
+    color: '#6d4aff',
+  },
 };
 
 const RELOCATE_ISLAND_WAYPOINTS: Array<[number, number, number]> = [
@@ -441,14 +478,12 @@ export function formatEventBlockSummary(event: ScratchEventBlock): string {
       return 'Level Play Starts';
     case 'onKeyPress':
       return `Key [${event.paramString || 'E'}] Pressed`;
-    case 'onCollideTag':
-      return event.paramString === 'enemy'
-        ? 'Rig Collides with Hazard'
-        : event.paramString === 'collectible'
-          ? 'Rig Collides with Crystal'
-          : event.paramString === 'player'
-            ? 'Touched by Player Rig'
-            : `Rig Touches [${event.paramString || 'prop'}]`;
+    case 'onCollideTag': {
+      const target = (event.paramString || 'any').trim();
+      if (target === 'any' || target === '*') return 'Entity Collides With Any Entity';
+      if (target.startsWith('entity:')) return `Entity Collides With [${target.slice(7)}]`;
+      return `Entity Collides With [${target}]`;
+    }
     case 'onActionTrigger':
       return 'Ability Key [E] Triggered';
     case 'onTickInterval':
@@ -495,6 +530,10 @@ export function formatActionBlockSummary(action: ScratchActionBlock): string {
       return 'Relocate Target to Next Node';
     case 'showHudBanner':
       return `Set Shader / Log: ${action.textParam || 'Comic Ink'}`;
+    case 'playAnimation':
+      return `Play Animation "${action.textParam || 'default'}" (${(action.amount || 1).toFixed(1)}x)`;
+    case 'stopAnimation':
+      return 'Stop Animation (Reset to Rest Pose)';
   }
 }
 
@@ -525,8 +564,19 @@ export function evaluateEntityBlockStacks(
 
     if (!ignoreEventFilter) {
       if (stack.event.type !== triggerType) continue;
-      if (
-        (triggerType === 'onCollideTag' || triggerType === 'onKeyPress') &&
+      if (triggerType === 'onCollideTag') {
+        const spec = (stack.event.paramString || '').trim();
+        const isWildcard = spec === 'any' || spec === '*';
+        const isEntityMatch =
+          spec.startsWith('entity:') && targetEntity !== null && targetEntity.id === spec.slice(7);
+        const isTagMatch =
+          spec.toLowerCase() === triggerParam.toLowerCase() ||
+          (targetEntity !== null && targetEntity.id === spec);
+        if (!isWildcard && !isEntityMatch && !isTagMatch) {
+          continue;
+        }
+      } else if (
+        triggerType === 'onKeyPress' &&
         stack.event.paramString.toLowerCase() !== triggerParam.toLowerCase()
       ) {
         continue;
@@ -651,6 +701,27 @@ export function evaluateEntityBlockStacks(
           } else if (txt.toLowerCase().includes('comic') || txt.toLowerCase().includes('potato')) {
             effects.shaderOverride = 'potato';
           }
+          break;
+        }
+        case 'playAnimation': {
+          if (!effects.animationCommands) effects.animationCommands = [];
+          effects.animationCommands.push({
+            entityId: entity.id,
+            clipName: (act.textParam || 'default').trim(),
+            speed: Math.max(0.1, act.amount || 1.0),
+            loop: false,
+          });
+          break;
+        }
+        case 'stopAnimation': {
+          if (!effects.animationCommands) effects.animationCommands = [];
+          effects.animationCommands.push({
+            entityId: entity.id,
+            clipName: '',
+            speed: 1.0,
+            loop: false,
+            stop: true,
+          });
           break;
         }
       }

@@ -168,19 +168,21 @@ export function buildOptionalSliceSources(): Record<Exclude<RuntimeSliceId, 'cor
       (function(){
         const K = window.__VOXL_KERNEL__; if (!K) return;
         const stepChar = (ent, params, dt, k) => {
-          const spd = Number(params.moveSpeed || params.speed || 8);
-          const jmp = Number(params.jumpForce || 10.5);
-          const fwd = (k.keys.has('w') || k.keys.has('arrowup') ? 1 : 0) - (k.keys.has('s') || k.keys.has('arrowdown') ? 1 : 0);
-          const str = (k.keys.has('d') || k.keys.has('arrowright') ? 1 : 0) - (k.keys.has('a') || k.keys.has('arrowleft') ? 1 : 0);
-          if (fwd || str) {
-            const sy = Math.sin(k.camera.yaw), cy = Math.cos(k.camera.yaw);
-            const mx = -sy * fwd + cy * str, mz = -cy * fwd - sy * str;
-            const l = Math.hypot(mx, mz) || 1;
-            const nx = ent.x + (mx / l) * spd * dt, nz = ent.z + (mz / l) * spd * dt;
-            if (k.world.getVoxel(nx, ent.y + 0.5, ent.z) === 0) ent.x = nx;
-            if (k.world.getVoxel(ent.x, ent.y + 0.5, nz) === 0) ent.z = nz;
-            ent.ry = Math.atan2(mx, mz);
+          const spd = Number(params.moveSpeed || params.speed || 9.5);
+          const turn = Number(params.turnRate || 2.6);
+          const jmp = Number(params.jumpImpulse || params.jumpForce || 12.5);
+          const thr = (k.keys.has('w') || k.keys.has('arrowup') ? 1 : 0) - (k.keys.has('s') || k.keys.has('arrowdown') ? 1 : 0);
+          const st = (k.keys.has('a') || k.keys.has('arrowleft') ? 1 : 0) - (k.keys.has('d') || k.keys.has('arrowright') ? 1 : 0);
+          if (st) {
+            const steerSign = thr < -0.05 ? -1 : 1;
+            ent.ry += st * steerSign * turn * dt;
           }
+          const eff = thr < 0 ? spd * 0.8 : spd;
+          const vx = Math.sin(ent.ry) * thr * eff;
+          const vz = Math.cos(ent.ry) * thr * eff;
+          const nx = ent.x + vx * dt, nz = ent.z + vz * dt;
+          if (k.world.getVoxel(nx, ent.y + 0.5, ent.z) === 0) ent.x = nx;
+          if (k.world.getVoxel(ent.x, ent.y + 0.5, nz) === 0) ent.z = nz;
           if (k.keys.has(' ') && ent.grounded) { ent.vy = jmp; ent.grounded = false; }
           ent.vy -= Number(params.gravity || 24) * dt;
           const ny = ent.y + ent.vy * dt;
@@ -200,16 +202,20 @@ export function buildOptionalSliceSources(): Record<Exclude<RuntimeSliceId, 'cor
         const K = window.__VOXL_KERNEL__; if (!K) return;
         const stepVeh = (ent, params, dt, k) => {
           const top = Number(params.maxSpeed || params.moveSpeed || 15);
+          const turn = Number(params.turnRate || 2.6);
           const thr = (k.keys.has('w') || k.keys.has('arrowup') ? 1 : 0) - (k.keys.has('s') || k.keys.has('arrowdown') ? 1 : 0);
           const st = (k.keys.has('a') || k.keys.has('arrowleft') ? 1 : 0) - (k.keys.has('d') || k.keys.has('arrowright') ? 1 : 0);
-          ent.ry += st * 2.1 * dt;
+          const steerSign = thr < -0.05 ? -1 : 1;
+          ent.ry += st * steerSign * turn * dt;
           ent.vx += Math.sin(ent.ry) * thr * top * 1.4 * dt;
           ent.vz += Math.cos(ent.ry) * thr * top * 1.4 * dt;
           ent.vx *= 1 - Math.min(0.9, 3.2 * dt);
           ent.vz *= 1 - Math.min(0.9, 3.2 * dt);
           if (k.keys.has(' ') && ent.grounded) { ent.vy = 10; ent.grounded = false; }
           ent.vy -= 22 * dt;
-          ent.x += ent.vx * dt; ent.z += ent.vz * dt;
+          const nx = ent.x + ent.vx * dt, nz = ent.z + ent.vz * dt;
+          if (k.world.getVoxel(nx, ent.y + 0.5, ent.z) === 0) ent.x = nx; else ent.vx = 0;
+          if (k.world.getVoxel(ent.x, ent.y + 0.5, nz) === 0) ent.z = nz; else ent.vz = 0;
           const ny = ent.y + ent.vy * dt;
           if (ent.vy <= 0 && k.world.getVoxel(ent.x, ny, ent.z) !== 0) {
             ent.y = Math.floor(ny) + 1; ent.vy = 0; ent.grounded = true;
@@ -321,9 +327,12 @@ export function buildOptionalSliceSources(): Record<Exclude<RuntimeSliceId, 'cor
             },
             damageChassis: (amt) => { const e = getEnt(); if (e) e.hp = Math.max(0, e.hp - (Number(amt) || 0)); },
             repairChassis: (amt) => { const e = getEnt(); if (e) e.hp = Math.min(100, e.hp + (Number(amt) || 0)); },
+            playAnimation: (clip, speed, loop) => { const e = getEnt(); if (e) { e.animPlaying = true; e.activeAnimClipId = String(clip || 'default'); e.animSpeed = Math.max(0.1, Number(speed) || 1); e.animLoop = Boolean(loop); e.animTime = 0; } },
+            stopAnimation: () => { const e = getEnt(); if (e) { e.animPlaying = false; e.activeAnimClipId = null; e.animLoop = false; e.animTime = 0; e.currentFrame = 0; } },
             setShaderPreset: (s) => K.setShader(String(s || 'none')),
             showHudBanner: (m) => K.setBanner(String(m || '')),
             isGrounded: () => Boolean(getEnt()?.grounded),
+            isAnimationPlaying: () => Boolean(getEnt()?.animPlaying),
             isKeyDown: (k) => { const lk = String(k || '').toLowerCase(); return lk === 'space' ? K.keys.has(' ') : K.keys.has(lk); },
             raycastHitsVoxel: (dist) => {
               const r = K.solvers['dda-raycast']; const e = getEnt();
@@ -391,7 +400,10 @@ export function buildOptionalSliceSources(): Record<Exclude<RuntimeSliceId, 'cor
               if (!srcEnt) continue;
               for (let j = 0; j < K.entities.length; j++) {
                 const other = K.entities[j];
-                if (!other.active || other.id === srcEnt.id || other.tag !== item.tag) continue;
+                if (!other.active || other.id === srcEnt.id) continue;
+                const tgt = String(item.tag || '');
+                const hitMatch = tgt === 'any' || tgt === '*' || (tgt.startsWith('entity:') ? other.id === tgt.slice(7) : (other.tag === tgt || other.id === tgt));
+                if (!hitMatch) continue;
                 if (Math.hypot(srcEnt.x - other.x, srcEnt.y - other.y, srcEnt.z - other.z) <= 2.2) {
                   const pairKey = srcEnt.id + ':' + other.id;
                   if (now - (lastHitMs.get(pairKey) || -9999) >= 450) {

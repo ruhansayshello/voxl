@@ -7,3 +7,5 @@ export * from './SnapEngine';
 export * from './BlockCompiler';
 export * from './WorkspaceSerializer';
 export * from './BlockWorkspace';
+export * from './ScratchRuntimeEngine';
+export * from './ScratchExtensions';

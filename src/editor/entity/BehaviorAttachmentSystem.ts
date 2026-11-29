@@ -146,6 +146,21 @@ export const ENTITY_BEHAVIOR_CATALOG: Record<EntityBehaviorTypeId, BehaviorCatal
       { key: 'loop', label: 'Loop Smoothly', kind: 'boolean', defaultValue: true },
     ],
   },
+  follow_camera: {
+    type: 'follow_camera',
+    title: 'Follow Camera',
+    badge: 'CAMERA',
+    accentHex: '#38bdf8',
+    description:
+      'Makes the Play Mode 3D camera smoothly follow this object with customizable distance, height, and smoothing.',
+    preferredJointFilter: 'any',
+    params: [
+      { key: 'distance', label: 'Camera Distance', kind: 'number', min: 4, max: 45, step: 1, unit: 'm', defaultValue: 16 },
+      { key: 'height', label: 'Camera Height', kind: 'number', min: 1, max: 24, step: 0.5, unit: 'm', defaultValue: 6 },
+      { key: 'smoothness', label: 'Smoothness', kind: 'number', min: 1, max: 20, step: 0.5, unit: '', defaultValue: 7 },
+      { key: 'followFacing', label: 'Stay Behind Object', kind: 'boolean', defaultValue: false },
+    ],
+  },
 };
 
 export const ENTITY_BEHAVIOR_LIST: readonly BehaviorCatalogEntry[] = Object.values(

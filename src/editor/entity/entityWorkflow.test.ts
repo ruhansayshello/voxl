@@ -29,8 +29,18 @@ import {
   setFlipbookFramePartTransform,
 } from './index';
 import { createBehaviorInstance } from '../../engine/maker/Behaviors';
-import { createDefaultGameProject, stepGameProjectRuntime } from '../../engine/maker/SceneRuntime';
+import {
+  createDefaultGameProject,
+  createEmptyGameProject,
+  stepGameProjectRuntime,
+  triggerEntityAnimation,
+} from '../../engine/maker/SceneRuntime';
 import { VoxelWorld } from '../../engine/world/VoxelWorld';
+import {
+  clearWorldToEmpty,
+  countSolidVoxels,
+  createDemoVoxelWorld,
+} from '../../demo/worldGenerator';
 
 test('Simplified Build Mode: Box Drag, Line Drag preview, Paint Color (recolor-only) & 32-color palette', () => {
   assert.equal(ENTITY_VOXEL_PALETTE.length, 32, 'Expected 32-color character & material palette');
@@ -216,12 +226,28 @@ test('Unified Animation Player behavior plays chosen custom clip in Sandbox AND 
   worldAnimBeh.params.speed = 1.5;
   worldEnt.behaviors = [worldAnimBeh];
 
+  // Without a Scratch Logic trigger, World/Play Mode must NEVER auto-play continuously!
   stepGameProjectRuntime(
     project,
     world,
     0.2,
     0.2,
     200,
+    true,
+    { moveX: 0, moveZ: 0, jumpPressed: false, actionPressed: false, keysDown: new Set() },
+    []
+  );
+  assert.equal(worldEnt.currentFrame, 0, 'Animation must stay at rest pose (0) until called from Scratch Logic');
+  assert.equal(Boolean(worldEnt.animPlaying), false);
+
+  // Once Scratch Logic triggers "default" (resolving Animation Player's selected "wave" clip), it plays ONLY inside wave range!
+  triggerEntityAnimation(worldEnt, baked, 'default', { speed: 1.5, loop: false });
+  stepGameProjectRuntime(
+    project,
+    world,
+    0.1,
+    0.3,
+    300,
     true,
     { moveX: 0, moveZ: 0, jumpPressed: false, actionPressed: false, keysDown: new Set() },
     []
@@ -364,4 +390,169 @@ test('Camera-Aligned 3D Animation Drag is never inverted across Front/Back/Side 
   const movedRightUp = computeCameraAlignedPositionDrag([0, 0, 0], 40, -40, [1, 0, 0], [0, 1, 0]);
   assert.ok(movedRightUp[0] > 0 && movedRightUp[1] > 0, 'Move drag right+up must move +X and +Y');
 });
+
+test('Auto-expanding VoxelPart sculpting removes modeling size limits and Undo/Redo restores dimensions & pivot', () => {
+  const hero = createVoxelHeroEntity();
+  const armR = hero.parts.find((p) => p.id === 'arm_r')!;
+  const origSizeX = armR.sizeX;
+  const origSizeY = armR.sizeY;
+  const origSizeZ = armR.sizeZ;
+  const origPivot: [number, number, number] = [...armR.pivot];
+
+  // Record original local position of an existing solid voxel relative to pivot
+  const origMat = getPartVoxel(armR, 1, 2, 1);
+  assert.ok(origMat !== 0, 'Expected existing voxel at (1,2,1) in arm_r');
+  const worldRelBefore: [number, number, number] = [
+    1 - armR.pivot[0],
+    2 - armR.pivot[1],
+    1 - armR.pivot[2],
+  ];
+
+  const sculpt = new EntitySculptEngine();
+  const history = new EntityHistoryStack();
+
+  // 1. Place a single voxel OUTSIDE negative & positive bounds (-2, -1, 5)
+  const placed = sculpt.applySingleVoxel(
+    armR,
+    -2,
+    -1,
+    5,
+    18,
+    { x: false, y: false, z: false },
+    history
+  );
+  assert.equal(placed, 1, 'Expected voxel outside initial part grid to succeed via auto-expand');
+  assert.equal(armR.sizeX, origSizeX + 2);
+  assert.equal(armR.sizeY, origSizeY + 1);
+  assert.equal(armR.sizeZ, 6);
+  // Original voxel must stay locked at identical pivot-relative coordinates!
+  assert.equal(getPartVoxel(armR, 1 + 2, 2 + 1, 1), origMat);
+  assert.equal(armR.pivot[0], origPivot[0] + 2);
+  assert.equal(armR.pivot[1], origPivot[1] + 1);
+  assert.equal(1 + 2 - armR.pivot[0], worldRelBefore[0]);
+  assert.equal(2 + 1 - armR.pivot[1], worldRelBefore[1]);
+
+  // 2. Box Drag stretching beyond positive bounds auto-expands cleanly
+  const boxCount = sculpt.applyBoxFill(
+    armR,
+    [armR.sizeX - 1, 0, 0],
+    [armR.sizeX + 2, 1, 1],
+    22,
+    { x: false, y: false, z: false },
+    history
+  );
+  assert.ok(boxCount >= 8, 'Expected Box Drag beyond bounds to place all blocks');
+  assert.equal(armR.sizeX, origSizeX + 5);
+
+  // 3. Undo twice restores exact original dimensions, pivot, and voxels
+  history.undo(hero);
+  assert.equal(armR.sizeX, origSizeX + 2);
+  history.undo(hero);
+  assert.equal(armR.sizeX, origSizeX);
+  assert.equal(armR.sizeY, origSizeY);
+  assert.equal(armR.sizeZ, origSizeZ);
+  assert.deepEqual(armR.pivot, origPivot);
+  assert.equal(getPartVoxel(armR, 1, 2, 1), origMat);
+
+  // 4. Redo re-applies auto-expansion cleanly
+  history.redo(hero);
+  assert.equal(armR.sizeX, origSizeX + 2);
+  assert.equal(armR.pivot[0], origPivot[0] + 2);
+});
+
+test('Unlimited 6-axis animation: tilted limb quaternion drag never inverts + unlimited Move & Depth drag', () => {
+  const hero = createVoxelHeroEntity();
+  const armR = hero.parts.find((p) => p.id === 'arm_r')!;
+  const comArm = computePartLocalComVector(armR);
+
+  // Helper: rotate a 3D vector by Euler XYZ (matching Three/Voxl rotation order 'XYZ': M = Rx * Ry * Rz)
+  const rotateXYZ = (
+    v: [number, number, number],
+    rot: [number, number, number]
+  ): [number, number, number] => {
+    const [rx, ry, rz] = rot;
+    let [x, y, z] = v;
+    // Rz first
+    const cz = Math.cos(rz), sz = Math.sin(rz);
+    [x, y] = [x * cz - y * sz, x * sz + y * cz];
+    // Ry second
+    const cy = Math.cos(ry), sy = Math.sin(ry);
+    [x, z] = [x * cy + z * sy, -x * sy + z * cy];
+    // Rx third
+    const cx = Math.cos(rx), sx = Math.sin(rx);
+    [y, z] = [y * cx - z * sx, y * sx + z * cx];
+    return [x, y, z];
+  };
+
+  // Start with arm ALREADY tilted forward 90° (-PI/2 around X, pointing +Z!)
+  const tiltedBase: [number, number, number] = [-Math.PI / 2, 0, 0];
+  const tipBefore = rotateXYZ(comArm, tiltedBase);
+  assert.ok(tipBefore[2] > 0.1, 'Tilted arm tip should point forward (+Z)');
+
+  // Dragging UP (dy < 0) on this already-tilted arm must move its world tip UP (+Y)!
+  const afterDragUp = computeCameraAlignedPoseDrag(
+    armR,
+    tiltedBase,
+    0,
+    -45,
+    [1, 0, 0],
+    [0, 1, 0]
+  );
+  const tipAfterUp = rotateXYZ(comArm, afterDragUp);
+  assert.ok(
+    tipAfterUp[1] > tipBefore[1] + 0.05,
+    `Tilted arm dragged UP must lift tip +Y (before=${tipBefore[1].toFixed(3)}, after=${tipAfterUp[1].toFixed(3)})`
+  );
+
+  // Dragging RIGHT (dx > 0) on this already-tilted arm must move its world tip RIGHT (+X)!
+  const afterDragRight = computeCameraAlignedPoseDrag(
+    armR,
+    tiltedBase,
+    45,
+    0,
+    [1, 0, 0],
+    [0, 1, 0]
+  );
+  const tipAfterRight = rotateXYZ(comArm, afterDragRight);
+  assert.ok(
+    tipAfterRight[0] > tipBefore[0] + 0.05,
+    `Tilted arm dragged RIGHT must swing tip +X (before=${tipBefore[0].toFixed(3)}, after=${tipAfterRight[0].toFixed(3)})`
+  );
+
+  // Unlimited Move drag: large drags exceed old ±1.5m cap cleanly and depthDrag moves along camForward
+  const farMove = computeCameraAlignedPositionDrag([0, 0, 0], 600, -400, [1, 0, 0], [0, 1, 0]);
+  assert.ok(farMove[0] > 2.5, `Expected unlimited +X move > 2.5m (3.0m), got ${farMove[0]}`);
+  assert.ok(farMove[1] > 1.8, `Expected unlimited +Y move > 1.8m (2.0m), got ${farMove[1]}`);
+
+  const depthMove = computeCameraAlignedPositionDrag(
+    [0, 0, 0],
+    0,
+    -250,
+    [1, 0, 0],
+    [0, 1, 0],
+    0.008,
+    true,
+    [0, 0, -1]
+  );
+  assert.ok(depthMove[2] < -1.8, `Expected unlimited depth move along camForward (-Z), got ${depthMove[2]}`);
+});
+
+test('New Empty Project & Flat Starter Floor helpers clear world and remove all demo entities', () => {
+  const emptyProj = createEmptyGameProject('My Blank World');
+  assert.equal(emptyProj.name, 'My Blank World');
+  assert.equal(emptyProj.entities.length, 0);
+  assert.equal(Object.keys(emptyProj.models).length, 0);
+  assert.equal(emptyProj.variables.score, 0);
+
+  const world = createDemoVoxelWorld();
+  clearWorldToEmpty(world, false);
+  assert.equal(countSolidVoxels(world), 0, 'Empty blank world must contain 0 solid voxels');
+
+  clearWorldToEmpty(world, true);
+  assert.equal(countSolidVoxels(world), 64 * 64 * 2, 'Flat starter floor must fill 2 clean layers (64x64x2)');
+  assert.equal(world.getVoxel(32, 0, 32), 3, 'Bottom layer should be stone');
+  assert.equal(world.getVoxel(32, 1, 32), 1, 'Top layer should be grass');
+  assert.equal(world.getVoxel(32, 2, 32), 0, 'Above flat floor must be empty air');
+});
+
 

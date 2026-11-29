@@ -30,6 +30,11 @@ import {
   ShareableUrlHashResult,
   StandaloneHtmlResult,
 } from './SmartHtmlAssembler';
+import {
+  ProjectValidationReport,
+  repairMissingAssets,
+  validateProject,
+} from '../../engine/maker/ProjectReliability';
 
 export interface ExportHostAdapter {
   getProjectName(): string;
@@ -69,6 +74,7 @@ export class ExportModalUI {
   private bundle: PackedBinaryBundle | null = null;
   private htmlResult: StandaloneHtmlResult | null = null;
   private hashResult: ShareableUrlHashResult | null = null;
+  private validationReport: ProjectValidationReport | null = null;
 
   constructor(host: ExportHostAdapter) {
     this.host = host;
@@ -133,6 +139,12 @@ export class ExportModalUI {
       const entityAssets = this.host.getEntityAssets();
       const scratchGraphs = this.host.getScratchGraphs();
       const compiledScratch = this.compileAllScratchUnits(scratchGraphs);
+
+      // 0. Pre-Export Project Validation (missing assets, broken Scratch refs, playability)
+      this.validationReport = validateProject({
+        project: gameProject,
+        blockGraphs: scratchGraphs,
+      });
 
       // 1. Static Dependency Pruning Scan
       this.featureSet = scanProjectDependencies({
@@ -204,6 +216,45 @@ export class ExportModalUI {
             ${
               this.errorText
                 ? `<div class="vx-exp-error">${escapeHtml(this.errorText)}</div>`
+                : ''
+            }
+            ${
+              this.validationReport
+                ? `
+              <div class="vx-exp-validation ${
+                this.validationReport.errorCount > 0
+                  ? 'has-error'
+                  : this.validationReport.warningCount > 0
+                    ? 'has-warn'
+                    : 'passed'
+              }">
+                <div class="vx-exp-val-head">
+                  <strong>${
+                    this.validationReport.errorCount > 0
+                      ? `Pre-Export Validation: ${this.validationReport.errorCount} error(s) found`
+                      : this.validationReport.warningCount > 0
+                        ? `Pre-Export Validation: Passed with ${this.validationReport.warningCount} warning(s)`
+                        : 'Pre-Export Validation Passed — All assets & scripts verified'
+                  }</strong>
+                  ${
+                    this.validationReport.missingModelIds.length > 0
+                      ? `<button type="button" class="vx-bws-btn vx-bws-btn-amber" id="vx-exp-autofix">Auto-Repair Missing Assets</button>`
+                      : ''
+                  }
+                </div>
+                ${
+                  this.validationReport.issues.length > 0
+                    ? `<ul class="vx-exp-val-list">${this.validationReport.issues
+                        .slice(0, 4)
+                        .map(
+                          (i) =>
+                            `<li><b>[${i.severity.toUpperCase()}]</b> ${escapeHtml(i.title)} — ${escapeHtml(i.detail)}</li>`
+                        )
+                        .join('')}</ul>`
+                    : ''
+                }
+              </div>
+            `
                 : ''
             }
             ${
@@ -375,6 +426,15 @@ export class ExportModalUI {
 
   private bindEvents(): void {
     this.root.querySelector('#vx-exp-close')?.addEventListener('click', () => this.close());
+    this.root.querySelector('#vx-exp-autofix')?.addEventListener('click', () => {
+      const res = repairMissingAssets(this.host.getGameProject());
+      this.noticeText =
+        res.repairedCount > 0
+          ? `Auto-repaired ${res.repairedCount} missing asset(s). Re-validating export...`
+          : 'No assets needed repair.';
+      this.host.onStatusMessage?.(this.noticeText);
+      void this.rebuildExportAnalysis();
+    });
     this.root.querySelector('#vx-exp-backdrop')?.addEventListener('click', (e) => {
       if ((e.target as HTMLElement)?.id === 'vx-exp-backdrop') this.close();
     });

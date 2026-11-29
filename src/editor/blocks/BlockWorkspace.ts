@@ -9,17 +9,31 @@ import {
   BLOCK_DEFINITIONS,
   BlockDefinition,
   BlockWorkspaceGraph,
+  buildCollisionTargetOptions,
   collectSubtreeBlockIds,
   createWorkspaceBlock,
   deleteBlockSubtree,
   detachBlockFromParent,
+  formatCollisionTargetLabel,
   getBlockDefinition,
   isBooleanShape,
+  isEntityDropdownSocket,
   isReporterShape,
   SCRATCH_CATEGORIES,
   ScratchCategoryId,
   WorkspaceBlock,
 } from './BlockRegistry';
+import {
+  addExtensionToGraph,
+  detectUsedExtensionsInGraph,
+  findDisabledExtensionMatches,
+  getEffectiveEnabledExtensions,
+  getExtensionBlockCount,
+  getVisibleCategoriesForGraph,
+  getVisibleCategoryIdSet,
+  removeExtensionFromGraph,
+  SCRATCH_EXTENSIONS,
+} from './ScratchExtensions';
 import {
   applySnapCandidate,
   BlockLayoutMetrics,
@@ -49,6 +63,16 @@ import {
   buildSnapGhostPathMarkup,
   buildThemedBlockPathMarkup,
 } from '../theme/BlockTheme';
+import {
+  analyzeBlockGraph,
+  BlockDiagnostic,
+  BlockGraphHistory,
+  collectVariableInspectorSnapshot,
+  getBlockHelpInfo,
+  ScratchStepDebugger,
+} from './BlockDiagnostics';
+import type { ScratchRuntimeEngine } from './ScratchRuntimeEngine';
+import { parseAndRecoverJsonImport } from '../../engine/maker/ProjectReliability';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -265,6 +289,8 @@ export interface BlockWorkspaceCallbacks {
   onTestRunProgram(program: CompiledWorkspaceProgram, triggerHatId?: string): void;
   onRequestPlayIn3DWorld(program: CompiledWorkspaceProgram): void;
   onSelectEntityId?(entityId: string): void;
+  getRuntime?(): ScratchRuntimeEngine | null;
+  getAnimationClips?(): string[];
 }
 
 export interface EntitySelectorOption {
@@ -308,8 +334,21 @@ export class BlockWorkspace {
   private lastExecutionNotice =
     'Ready — Drag blocks from the left flyout, snap C-blocks & nested reporters, or click "Test Compile & Run".';
   private showSerializerModal = false;
+  private serializerFeedback = '';
+  private showMakeBlockModal = false;
+  private showExtensionsModal = false;
+  private extensionFeedback = '';
+  private palettePinned = false;
+  private inspectorPinned = false;
   private entityOptions: EntitySelectorOption[] = [];
   private activeEntityId = '';
+  private searchQuery = '';
+  private inspectorTab: 'help' | 'debug' | 'jit' = 'help';
+  private selectedHelpOpcode: string = 'event_when_game_starts';
+  private collapsedHatIds = new Set<string>();
+  private diagnosticsByBlock = new Map<string, BlockDiagnostic[]>();
+  private history = new BlockGraphHistory(50);
+  private stepDebugger = new ScratchStepDebugger();
 
   // Live DOM elements for fast pointer updates without full innerHTML rebuild during drag
   private viewportEl: HTMLElement | null = null;
@@ -335,12 +374,27 @@ export class BlockWorkspace {
     this.container = container;
     this.graph = initialGraph;
     this.callbacks = callbacks;
-    this.layout = computeWorkspaceLayout(this.graph);
+    this.layout = this.computeLayout();
     this.compiledProgram = compileWorkspaceToJIT(this.graph);
 
     this.boundKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && document.activeElement?.tagName !== 'INPUT') {
+      const tag = document.activeElement?.tagName;
+      if (e.code === 'Space' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
         this.spaceKeyDown = true;
+      }
+      // Scratch Undo/Redo (Ctrl+Z / Ctrl+Y) when Scratch workspace is visible
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        tag !== 'INPUT' &&
+        tag !== 'TEXTAREA' &&
+        this.container.offsetParent !== null
+      ) {
+        const k = e.key.toLowerCase();
+        if (k === 'z' && !e.shiftKey) {
+          if (this.performUndo()) e.preventDefault();
+        } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+          if (this.performRedo()) e.preventDefault();
+        }
       }
     };
     this.boundKeyUp = (e: KeyboardEvent) => {
@@ -386,8 +440,189 @@ export class BlockWorkspace {
     }
   }
 
+  private resolveDropdownLabel = (
+    opcode: string,
+    socketName: string,
+    value: string
+  ): string | undefined => {
+    if (isEntityDropdownSocket(opcode, socketName)) {
+      return formatCollisionTargetLabel(value, this.entityOptions);
+    }
+    return undefined;
+  };
+
+  private computeLayout(): WorkspaceLayoutMap {
+    return computeWorkspaceLayout(this.graph, this.resolveDropdownLabel);
+  }
+
+  private getDefaultCollisionTarget(): string {
+    const other = this.entityOptions.find((e) => e.id !== this.activeEntityId);
+    return other ? `entity:${other.id}` : 'any';
+  }
+
+  public openExtensionsGallery(): void {
+    this.extensionFeedback = '';
+    this.showExtensionsModal = true;
+    this.render();
+  }
+
+  public enableExtension(extId: string): boolean {
+    const added = addExtensionToGraph(this.graph, extId);
+    const ext = SCRATCH_EXTENSIONS.find((e) => e.id === extId);
+    if (ext && ext.categories.length > 0) {
+      this.selectedCategory = ext.categories[0];
+    }
+    this.lastExecutionNotice = ext
+      ? `Extension "${ext.name}" enabled — blocks added to your toolbox.`
+      : `Extension "${extId}" enabled.`;
+    this.recompileAndRender(true);
+    return added;
+  }
+
+  private getFilteredFlyoutDefinitions(): BlockDefinition[] {
+    const q = this.searchQuery.trim().toLowerCase();
+    const visibleCatIds = getVisibleCategoryIdSet(this.graph);
+    return Object.values(BLOCK_DEFINITIONS).filter((def) => {
+      if (!visibleCatIds.has(def.category)) return false;
+      if (this.selectedCategory !== 'all' && def.category !== this.selectedCategory) {
+        return false;
+      }
+      if (!q) return true;
+      if (def.opcode.toLowerCase().includes(q)) return true;
+      if (def.category.toLowerCase().includes(q)) return true;
+      if (def.tooltip.toLowerCase().includes(q)) return true;
+      const text = def.tokens
+        .map((t) => (t.kind === 'label' ? t.text || '' : t.socketName || ''))
+        .join(' ')
+        .toLowerCase();
+      return text.includes(q);
+    });
+  }
+
+  private renderFlyoutListContentHtml(filtered: BlockDefinition[]): string {
+    const disabledHints = this.searchQuery.trim()
+      ? findDisabledExtensionMatches(this.searchQuery, this.graph)
+      : [];
+
+    const blocksHtml =
+      filtered.length > 0
+        ? filtered.map((def) => this.renderFlyoutItemHtml(def)).join('')
+        : disabledHints.length === 0
+          ? `<div class="vx-bws-empty-note">No blocks match "${this.escapeHtml(this.searchQuery)}". Try "+ Add Extension" below to unlock more block packs.</div>`
+          : '';
+
+    const hintsHtml =
+      disabledHints.length > 0
+        ? `
+          <div class="vx-bws-ext-hints">
+            <div class="vx-bws-ext-hints-head">MORE BLOCKS IN EXTENSIONS</div>
+            ${disabledHints
+              .slice(0, 4)
+              .map(
+                (h) => `
+              <button type="button" class="vx-bws-ext-hint-btn" data-quick-add-ext="${this.escapeHtml(
+                h.extension.id
+              )}">
+                <span class="vx-bws-ext-hint-dot" style="background:${h.extension.color}"></span>
+                <span class="vx-bws-ext-hint-text">
+                  <strong>+ Add ${this.escapeHtml(h.extension.name)}</strong>
+                  <small>${h.matchCount} match${h.matchCount === 1 ? '' : 'es'}: ${this.escapeHtml(
+                    h.sampleBlockLabels[0] || ''
+                  )}</small>
+                </span>
+              </button>
+            `
+              )
+              .join('')}
+          </div>
+        `
+        : '';
+
+    return `${blocksHtml}${hintsHtml}`;
+  }
+
+  private pushHistorySnapshot(label: string): void {
+    this.history.push(label, this.graph);
+  }
+
+  public performUndo(): boolean {
+    const prev = this.history.undo(this.graph);
+    if (!prev) return false;
+    this.graph = prev.graph;
+    this.lastExecutionNotice = `Undid: ${prev.label}`;
+    this.recompileAndRender(true);
+    return true;
+  }
+
+  public performRedo(): boolean {
+    const next = this.history.redo(this.graph);
+    if (!next) return false;
+    this.graph = next.graph;
+    this.lastExecutionNotice = `Redid: ${next.label}`;
+    this.recompileAndRender(true);
+    return true;
+  }
+
+  private bindFlyoutItemHandlers(containerEl: ParentNode): void {
+    containerEl.querySelectorAll<HTMLElement>('[data-flyout-opcode]').forEach((item) => {
+      item.addEventListener('mouseenter', () => {
+        const opcode = item.dataset.flyoutOpcode;
+        if (opcode && opcode !== this.selectedHelpOpcode) {
+          this.selectedHelpOpcode = opcode;
+          this.updateBlockHelpCardDom();
+        }
+      });
+      item.addEventListener('pointerdown', (e: PointerEvent) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const opcode = item.dataset.flyoutOpcode;
+        if (!opcode) return;
+
+        this.selectedHelpOpcode = opcode;
+        this.pushHistorySnapshot(`Add ${opcode}`);
+
+        const worldPt = this.clientToWorkspaceCoords(e.clientX, e.clientY);
+        const spawnX = Math.round(worldPt.x - 36);
+        const spawnY = Math.round(worldPt.y - 16);
+        const def = getBlockDefinition(opcode);
+        const initialInputs: Record<string, string | number> = {};
+        for (const tok of def.tokens) {
+          if (tok.kind === 'socket' && tok.socketName && isEntityDropdownSocket(opcode, tok.socketName)) {
+            initialInputs[tok.socketName] = this.getDefaultCollisionTarget();
+          }
+        }
+        const newBlk = createWorkspaceBlock(
+          opcode,
+          spawnX,
+          spawnY,
+          Object.keys(initialInputs).length > 0 ? initialInputs : undefined
+        );
+        this.graph.blocks[newBlk.id] = newBlk;
+
+        this.recompileAndRender(true);
+        const spawnedEl = this.blockDomMap.get(newBlk.id);
+        if (spawnedEl && this.viewportEl) {
+          this.startBlockPointerDrag(e, newBlk.id, true);
+        }
+      });
+    });
+  }
+
+  private updateBlockHelpCardDom(): void {
+    const card = this.container.querySelector<HTMLElement>('#vx-bws-help-card');
+    if (!card) return;
+    const help = getBlockHelpInfo(this.selectedHelpOpcode);
+    if (!help) return;
+    card.innerHTML = `
+      <div class="vx-bws-help-title">${this.escapeHtml(help.title)}</div>
+      <div class="vx-bws-help-desc">${this.escapeHtml(help.description)}</div>
+      <div class="vx-bws-help-ex"><b>Example:</b> ${this.escapeHtml(help.example)}</div>
+    `;
+  }
+
   private recompileAndRender(notifyHost = true): void {
-    this.layout = computeWorkspaceLayout(this.graph);
+    this.layout = this.computeLayout();
     this.compiledProgram = compileWorkspaceToJIT(this.graph);
     if (notifyHost) {
       this.callbacks.onGraphChanged(this.graph, this.compiledProgram);
@@ -414,12 +649,23 @@ export class BlockWorkspace {
    * 3. Right: Zero-Overhead JIT Compiled JS Output, Live Variable Watch & "Test Compile & Run"
    */
   public render(): void {
-    this.layout = computeWorkspaceLayout(this.graph);
+    this.layout = this.computeLayout();
     this.blockDomMap.clear();
 
-    const allDefs = Object.values(BLOCK_DEFINITIONS).filter(
-      (def) => this.selectedCategory === 'all' || def.category === this.selectedCategory
-    );
+    const visibleCategories = getVisibleCategoriesForGraph(this.graph);
+    const visibleCatIds = new Set(visibleCategories.map((c) => c.id));
+    if (this.selectedCategory !== 'all' && !visibleCatIds.has(this.selectedCategory)) {
+      this.selectedCategory = 'all';
+    }
+    const enabledExtIds = getEffectiveEnabledExtensions(this.graph);
+
+    const allDefs = this.getFilteredFlyoutDefinitions();
+    const categoryCounts = new Map<string, number>();
+    let totalEnabledBlockCount = 0;
+    for (const def of Object.values(BLOCK_DEFINITIONS)) {
+      categoryCounts.set(def.category, (categoryCounts.get(def.category) || 0) + 1);
+      if (visibleCatIds.has(def.category)) totalEnabledBlockCount++;
+    }
 
     const totalBlockCount = Object.keys(this.graph.blocks).length;
     const hatCount = this.compiledProgram.allHandlers.length;
@@ -433,12 +679,30 @@ export class BlockWorkspace {
     const ddaDist = host.getRaycastVoxelDistance().toFixed(1);
     const grounded = host.isGrounded() ? 'TRUE' : 'FALSE';
 
+    // Analyze diagnostics (errors & missing references)
+    this.diagnosticsByBlock = analyzeBlockGraph(this.graph, {
+      entityNames: this.entityOptions.map((e) => e.name),
+      entityIds: this.entityOptions.map((e) => `entity:${e.id}`),
+      animationClips: this.callbacks.getAnimationClips?.() ?? [],
+    });
+    const flatDiags: BlockDiagnostic[] = [];
+    for (const list of this.diagnosticsByBlock.values()) flatDiags.push(...list);
+    const errorDiagCount = flatDiags.filter((d) => d.severity === 'error').length;
+    const warnDiagCount = flatDiags.filter((d) => d.severity === 'warning').length;
+
+    const helpInfo = getBlockHelpInfo(this.selectedHelpOpcode);
+    const varSnap = collectVariableInspectorSnapshot({
+      runtime: this.callbacks.getRuntime?.() ?? null,
+      entityId: this.activeEntityId,
+      graphVariables: this.graph.variables,
+    });
+
     this.container.innerHTML = `
       <div class="vx-bws-shell">
         <!-- TOP ACTION BAR -->
         <div class="vx-bws-topbar">
           <div class="vx-bws-topbar-left">
-            <span class="vx-bws-badge">SCRATCH JIT ENGINE</span>
+            <span class="vx-bws-badge">SCRATCH LOGIC</span>
             ${
               this.entityOptions.length > 0
                 ? `<div class="vx-bws-entity-tabs" role="tablist" aria-label="Target Scene Entity">
@@ -460,23 +724,30 @@ export class BlockWorkspace {
           </div>
 
           <div class="vx-bws-topbar-right">
-            <span class="vx-bws-stat-chip">${totalBlockCount} Blocks · ${hatCount} HAT Stacks</span>
-            <button type="button" class="vx-bws-btn" id="vx-bws-btn-json" title="Serialize or Import Compact Workspace JSON">
-              Export / Import JSON
+            <button type="button" class="vx-bws-btn" id="vx-bws-btn-undo" title="Undo Scratch Edit (Ctrl+Z)" aria-label="Undo Scratch Edit" ${
+              this.history.canUndo() ? '' : 'disabled'
+            }>Undo</button>
+            <button type="button" class="vx-bws-btn" id="vx-bws-btn-redo" title="Redo Scratch Edit (Ctrl+Y)" aria-label="Redo Scratch Edit" ${
+              this.history.canRedo() ? '' : 'disabled'
+            }>Redo</button>
+            <button type="button" class="vx-bws-btn vx-bws-btn-ext" id="vx-bws-btn-extensions-top" title="Add or manage Scratch Extensions (Physics, Vehicles, Audio, AI, UI...)">+ Extensions (${enabledExtIds.length})</button>
+            <button type="button" class="vx-bws-btn" id="vx-bws-btn-make-block" title="Create a reusable Custom Block (Define + Call)">+ Make a Block</button>
+            <button type="button" class="vx-bws-btn vx-bws-pro-only" id="vx-bws-btn-json" title="Serialize or Import Compact Workspace JSON">
+              JSON
             </button>
-            <button type="button" class="vx-btn vx-btn-spin vx-btn-spin-amber" id="vx-bws-btn-test-compile" title="Compile all HAT stacks via new Function('ctx', ...) and execute on VoxelWorld">
+            <button type="button" class="vx-btn vx-btn-spin vx-btn-spin-amber" id="vx-bws-btn-test-compile" title="Compile all HAT stacks and execute">
               COMPILE &amp; RUN
             </button>
-            <button type="button" class="vx-bws-btn vx-bws-btn-emerald" id="vx-bws-btn-play-3d" title="Run compiled JIT closures inside the live 3D VoxelWorld viewport">
-              Run &amp; Watch in 3D World
+            <button type="button" class="vx-bws-btn vx-bws-btn-emerald" id="vx-bws-btn-play-3d" title="Run compiled scripts inside the live 3D world">
+              Play in 3D
             </button>
           </div>
         </div>
 
-        <!-- MAIN 3-COLUMN WORKSPACE BODY -->
-        <div class="vx-bws-body">
-          <!-- COLUMN 1: CATEGORY PALETTE + FLYOUT DRAWER -->
-          <aside class="vx-bws-palette" id="vx-bws-palette-zone">
+        <!-- FULL-BLEED CANVAS WITH HOVER-TO-EXPAND LEFT PALETTE & RIGHT INSPECTOR -->
+        <div class="vx-bws-body vx-bws-body-hoverable">
+          <!-- LEFT HOVER-TO-EXPAND PALETTE & EXTENSIONS RAIL -->
+          <aside class="vx-bws-palette ${this.palettePinned ? 'pinned' : ''}" id="vx-bws-palette-zone" aria-label="Scratch Block Palette">
             <div class="vx-bws-trash-overlay" id="vx-bws-trash-banner">
               <div class="vx-bws-trash-box">
                 <div class="vx-bws-trash-title">RELEASE TO DELETE</div>
@@ -487,34 +758,61 @@ export class BlockWorkspace {
             <div class="vx-bws-cat-rail">
               <button type="button" class="vx-bws-cat-btn ${
                 this.selectedCategory === 'all' ? 'active' : ''
-              }" data-cat-id="all">
+              }" data-cat-id="all" title="All Enabled Blocks (${totalEnabledBlockCount})">
                 <span class="vx-bws-cat-dot" style="background:#f59e0b"></span>
-                <span>All (${Object.keys(BLOCK_DEFINITIONS).length})</span>
+                <span class="vx-bws-cat-short">ALL</span>
+                <span class="vx-bws-cat-label">All Core</span>
+                <span class="vx-bws-cat-count">${totalEnabledBlockCount}</span>
               </button>
-              ${SCRATCH_CATEGORIES.map(
-                (cat) => `
+              ${visibleCategories
+                .map(
+                  (cat) => `
                 <button type="button" class="vx-bws-cat-btn ${
                   this.selectedCategory === cat.id ? 'active' : ''
-                }" data-cat-id="${cat.id}">
+                }" data-cat-id="${cat.id}" title="${this.escapeHtml(cat.label)} (${categoryCounts.get(cat.id) || 0} blocks)">
                   <span class="vx-bws-cat-dot" style="background:${cat.color}"></span>
-                  <span>${cat.label}</span>
+                  <span class="vx-bws-cat-short">${this.escapeHtml(cat.shortLabel)}</span>
+                  <span class="vx-bws-cat-label">${this.escapeHtml(cat.label)}</span>
+                  <span class="vx-bws-cat-count">${categoryCounts.get(cat.id) || 0}</span>
                 </button>
               `
-              ).join('')}
+                )
+                .join('')}
+              <button type="button" class="vx-bws-add-ext-rail-btn" id="vx-bws-btn-extensions" aria-label="Add Scratch Extensions" title="Add Scratch Extensions (Physics, Vehicles, Voxel, Camera, Audio, AI, UI...)">
+                <span class="vx-bws-add-ext-plus">+</span>
+                <span class="vx-bws-add-ext-label">Add Extension</span>
+              </button>
             </div>
 
             <div class="vx-bws-flyout">
               <div class="vx-bws-flyout-header">
-                <span>BLOCK FLYOUT</span>
-                <span class="vx-bws-flyout-hint">Drag onto canvas or click</span>
+                <span>BLOCKS (${allDefs.length})</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <span class="vx-bws-flyout-hint" id="vx-bws-flyout-count">${enabledExtIds.length} ext</span>
+                  <button type="button" class="voxl-pin-btn ${
+                    this.palettePinned ? 'active' : ''
+                  }" id="vx-bws-pin-left" title="Pin Block Palette Open">${
+                    this.palettePinned ? 'PINNED' : 'PIN'
+                  }</button>
+                </div>
+              </div>
+              <div class="vx-bws-search-wrap">
+                <input
+                  type="search"
+                  id="vx-bws-search"
+                  class="vx-bws-search-input"
+                  placeholder="Search blocks or extensions..."
+                  value="${this.escapeHtml(this.searchQuery)}"
+                  autocomplete="off"
+                />
               </div>
               <div class="vx-bws-flyout-list" id="vx-bws-flyout-list">
-                ${allDefs.map((def) => this.renderFlyoutItemHtml(def)).join('')}
+                ${this.renderFlyoutListContentHtml(allDefs)}
               </div>
             </div>
           </aside>
 
-          <!-- COLUMN 2: PAN & ZOOM INTERACTIVE SVG BLOCK CANVAS -->
+          <!-- CENTER: FULL-BLEED PAN & ZOOM INTERACTIVE SVG BLOCK CANVAS -->
           <section class="vx-bws-canvas-viewport" id="vx-bws-viewport">
             <div class="vx-bws-canvas-hud-top">
               <span class="vx-bws-exec-notice" id="vx-blk-exec-notice">${this.escapeHtml(
@@ -532,99 +830,269 @@ export class BlockWorkspace {
             </div>
 
             <div class="vx-bws-canvas-hud-bottom">
-              <div class="vx-bws-legend">
-                <span class="vx-bws-legend-item"><b>HAT</b> Event Trigger</span>
-                <span class="vx-bws-legend-item"><b>STACK</b> Action Command</span>
-                <span class="vx-bws-legend-item"><b>C-BLOCK</b> If / Repeat Wrap</span>
-                <span class="vx-bws-legend-item"><b>( )</b> Reporter Pill</span>
-                <span class="vx-bws-legend-item"><b>&lt; &gt;</b> Boolean Hexagon</span>
+              <div class="vx-bws-legend vx-bws-pro-only">
+                <span class="vx-bws-legend-item"><b>HAT</b> Event</span>
+                <span class="vx-bws-legend-item"><b>STACK</b> Action</span>
+                <span class="vx-bws-legend-item"><b>C-BLOCK</b> Wrap</span>
+                <span class="vx-bws-legend-item"><b>( )</b> Value</span>
+                <span class="vx-bws-legend-item"><b>&lt; &gt;</b> Bool</span>
               </div>
               <div class="vx-bws-zoom-bar">
                 <button type="button" class="vx-bws-zoom-btn" id="vx-bws-zoom-out" title="Zoom Out">-</button>
                 <span class="vx-bws-zoom-readout" id="vx-bws-zoom-label">${zoomPct}%</span>
                 <button type="button" class="vx-bws-zoom-btn" id="vx-bws-zoom-in" title="Zoom In">+</button>
-                <button type="button" class="vx-bws-zoom-btn" id="vx-bws-zoom-reset" title="Reset Pan &amp; Zoom">Reset View</button>
+                <button type="button" class="vx-bws-zoom-btn" id="vx-bws-zoom-reset" title="Reset Pan &amp; Zoom">Reset</button>
               </div>
             </div>
           </section>
 
-          <!-- COLUMN 3: LIVE JIT TRANSPILER & VARIABLE TELEMETRY -->
-          <aside class="vx-bws-inspector">
-            <div class="vx-bws-insp-section">
-              <div class="vx-bws-insp-header">
-                <span>JIT COMPILED JS (new Function)</span>
-                <span class="vx-bws-insp-pill">0 GC / 60 FPS</span>
-              </div>
-              <pre class="vx-bws-code-box" id="vx-bws-jit-code">${this.escapeHtml(
-                this.compiledProgram.generatedJsSource
-              )}</pre>
+          <!-- RIGHT HOVER-TO-EXPAND INSPECTOR: GUIDE / DEBUG & VARS / JIT -->
+          <aside class="vx-bws-inspector ${this.inspectorPinned ? 'pinned' : ''}" aria-label="Scratch Inspector">
+            <div class="vx-bws-insp-rail">
+              <button type="button" class="vx-bws-insp-rail-btn ${
+                this.inspectorTab === 'help' ? 'active' : ''
+              }" data-insp-tab="help" title="Block Guide &amp; Diagnostics">GDE</button>
+              <button type="button" class="vx-bws-insp-rail-btn ${
+                this.inspectorTab === 'debug' ? 'active' : ''
+              }" data-insp-tab="debug" title="Step Debugger &amp; Live Variables">DBG</button>
+              <button type="button" class="vx-bws-insp-rail-btn vx-bws-pro-only ${
+                this.inspectorTab === 'jit' ? 'active' : ''
+              }" data-insp-tab="jit" title="Compiled JS Preview (Pro)">JIT</button>
             </div>
-
-            <div class="vx-bws-insp-section">
-              <div class="vx-bws-insp-header">
-                <span>TRIGGER INDIVIDUAL HAT STACK</span>
-                <span>Click to fire</span>
+            <div class="vx-bws-insp-expanded">
+              <div class="vx-bws-insp-toprow">
+                <div class="vx-bws-insp-tabs" role="tablist">
+                  <button type="button" class="vx-bws-insp-tab ${
+                    this.inspectorTab === 'help' ? 'active' : ''
+                  }" data-insp-tab="help">
+                    Guide${errorDiagCount > 0 ? ` (${errorDiagCount}!)` : ''}
+                  </button>
+                  <button type="button" class="vx-bws-insp-tab ${
+                    this.inspectorTab === 'debug' ? 'active' : ''
+                  }" data-insp-tab="debug">
+                    Debug &amp; Vars
+                  </button>
+                  <button type="button" class="vx-bws-insp-tab vx-bws-pro-only ${
+                    this.inspectorTab === 'jit' ? 'active' : ''
+                  }" data-insp-tab="jit">
+                    JIT (${totalBlockCount})
+                  </button>
+                </div>
+                <button type="button" class="voxl-pin-btn ${
+                  this.inspectorPinned ? 'active' : ''
+                }" id="vx-bws-pin-right" title="Pin Inspector Open">${
+                  this.inspectorPinned ? 'PINNED' : 'PIN'
+                }</button>
               </div>
-              <div class="vx-bws-hat-trigger-list">
-                ${
-                  this.compiledProgram.allHandlers.length === 0
-                    ? `<div class="vx-bws-empty-note">Add a golden HAT block to compile executable handlers.</div>`
-                    : this.compiledProgram.allHandlers
-                        .map(
-                          (h) => `
-                        <button type="button" class="vx-bws-hat-fire-btn" data-fire-hat="${
-                          h.hatBlockId
-                        }">
-                          <span class="vx-bws-hat-fire-label">${this.escapeHtml(
-                            h.opcode.replace('event_', '')
-                          )} ${h.param ? `[${this.escapeHtml(h.param)}]` : ''}</span>
-                          <span class="vx-bws-hat-fire-run">Run Stack &gt;</span>
+
+            ${
+              this.inspectorTab === 'help'
+                ? `
+              <div class="vx-bws-insp-section">
+                <div class="vx-bws-insp-header">
+                  <span>BLOCK GUIDE &amp; EXAMPLE</span>
+                  <span>Hover any block</span>
+                </div>
+                <div class="vx-bws-help-card" id="vx-bws-help-card">
+                  ${
+                    helpInfo
+                      ? `
+                    <div class="vx-bws-help-title">${this.escapeHtml(helpInfo.title)}</div>
+                    <div class="vx-bws-help-desc">${this.escapeHtml(helpInfo.description)}</div>
+                    <div class="vx-bws-help-ex"><b>Example:</b> ${this.escapeHtml(helpInfo.example)}</div>
+                  `
+                      : `<div class="vx-bws-empty-note">Hover or click any block to read its description and example.</div>`
+                  }
+                </div>
+              </div>
+
+              <div class="vx-bws-insp-section">
+                <div class="vx-bws-insp-header">
+                  <span>SCRIPT DIAGNOSTICS</span>
+                  <span>${errorDiagCount} err · ${warnDiagCount} warn</span>
+                </div>
+                <div class="vx-bws-diag-list">
+                  ${
+                    flatDiags.length === 0
+                      ? `<div class="vx-bws-diag-ok">All blocks &amp; scene references look healthy (${hatCount} active stacks).</div>`
+                      : flatDiags
+                          .map(
+                            (d) => `
+                        <button type="button" class="vx-bws-diag-item ${d.severity}" data-focus-block="${this.escapeHtml(
+                          d.blockId
+                        )}">
+                          <div class="vx-bws-diag-msg">${this.escapeHtml(d.message)}</div>
+                          <div class="vx-bws-diag-hint">${this.escapeHtml(d.fixHint)}</div>
                         </button>
                       `
-                        )
-                        .join('')
-                }
+                          )
+                          .join('')
+                  }
+                </div>
               </div>
-            </div>
 
-            <div class="vx-bws-insp-section">
-              <div class="vx-bws-insp-header">
-                <span>GLOBAL VARIABLES &amp; DDA SENSORS</span>
-                <span>Live Watch</span>
+              <div class="vx-bws-insp-section">
+                <div class="vx-bws-insp-header">
+                  <span>QUICK TRIGGER STACK</span>
+                  <span>Click to fire</span>
+                </div>
+                <div class="vx-bws-hat-trigger-list">
+                  ${
+                    this.compiledProgram.allHandlers.length === 0
+                      ? `<div class="vx-bws-empty-note">Add a golden HAT block to compile executable handlers.</div>`
+                      : this.compiledProgram.allHandlers
+                          .map((h) => {
+                            const displayParam =
+                              h.param &&
+                              (h.opcode === 'event_when_rig_collides' ||
+                                h.opcode === 'event_when_object_touched' ||
+                                h.opcode === 'event_when_collision_ends')
+                                ? formatCollisionTargetLabel(h.param, this.entityOptions)
+                                : h.param;
+                            return `
+                          <button type="button" class="vx-bws-hat-fire-btn" data-fire-hat="${
+                            h.hatBlockId
+                          }">
+                            <span class="vx-bws-hat-fire-label">${this.escapeHtml(
+                              h.opcode.replace('event_', '')
+                            )} ${displayParam ? `[${this.escapeHtml(displayParam)}]` : ''}</span>
+                            <span class="vx-bws-hat-fire-run">Run &gt;</span>
+                          </button>
+                        `;
+                          })
+                          .join('')
+                  }
+                </div>
               </div>
-              <div class="vx-bws-var-grid">
-                ${Object.entries(this.graph.variables)
-                  .map(
-                    ([k, v]) => `
-                  <div class="vx-bws-var-card">
-                    <span class="vx-bws-var-name">var.${this.escapeHtml(k)}</span>
-                    <span class="vx-bws-var-val">${Number(v).toFixed(0)}</span>
+            `
+                : this.inspectorTab === 'debug'
+                  ? `
+              <div class="vx-bws-insp-section">
+                <div class="vx-bws-insp-header">
+                  <span>STEP-THROUGH DEBUGGER</span>
+                  <span>${
+                    this.stepDebugger.steps.length > 0
+                      ? `Step ${Math.min(this.stepDebugger.cursor, this.stepDebugger.steps.length)}/${this.stepDebugger.steps.length}`
+                      : 'Idle'
+                  }</span>
+                </div>
+                <div class="vx-bws-dbg-controls">
+                  <select class="vx-bws-dbg-select" id="vx-bws-dbg-hat-select" aria-label="Select Hat Stack to Step Debug">
+                    <option value="">-- Choose a HAT Stack --</option>
+                    ${this.compiledProgram.allHandlers
+                      .map(
+                        (h) =>
+                          `<option value="${this.escapeHtml(h.hatBlockId)}" ${
+                            this.stepDebugger.hatBlockId === h.hatBlockId ? 'selected' : ''
+                          }>${this.escapeHtml(h.opcode.replace('event_', ''))}${
+                            h.param ? ` (${this.escapeHtml(h.param)})` : ''
+                          }</option>`
+                      )
+                      .join('')}
+                  </select>
+                  <div class="vx-bws-dbg-btn-row">
+                    <button type="button" class="vx-bws-btn vx-bws-btn-amber" id="vx-bws-dbg-step" ${
+                      this.stepDebugger.steps.length === 0 ? 'disabled' : ''
+                    }>Step Next</button>
+                    <button type="button" class="vx-bws-btn" id="vx-bws-dbg-reset" ${
+                      this.stepDebugger.steps.length === 0 ? 'disabled' : ''
+                    }>Reset</button>
                   </div>
-                `
-                  )
-                  .join('')}
-                <div class="vx-bws-var-card">
-                  <span class="vx-bws-var-name">Entity XYZ</span>
-                  <span class="vx-bws-var-val">${posX}, ${posY}, ${posZ}</span>
                 </div>
-                <div class="vx-bws-var-card">
-                  <span class="vx-bws-var-name">Chassis HP</span>
-                  <span class="vx-bws-var-val">${hpVal} HP</span>
-                </div>
-                <div class="vx-bws-var-card">
-                  <span class="vx-bws-var-name">DDA Raycast</span>
-                  <span class="vx-bws-var-val">${ddaDist} vox</span>
-                </div>
-                <div class="vx-bws-var-card">
-                  <span class="vx-bws-var-name">Grounded</span>
-                  <span class="vx-bws-var-val">${grounded}</span>
+                <div class="vx-bws-dbg-log">
+                  ${
+                    this.stepDebugger.log.length === 0
+                      ? `<div class="vx-bws-empty-note">Pick any HAT stack above and click "Step Next" to watch blocks execute one by one.</div>`
+                      : this.stepDebugger.log
+                          .slice(-6)
+                          .map((line) => `<div class="vx-bws-dbg-line">${this.escapeHtml(line)}</div>`)
+                          .join('')
+                  }
                 </div>
               </div>
+
+              <div class="vx-bws-insp-section">
+                <div class="vx-bws-insp-header">
+                  <span>LIVE VARIABLE INSPECTOR</span>
+                  <button type="button" class="vx-bws-mini-link" id="vx-bws-refresh-vars">Refresh</button>
+                </div>
+                <div class="vx-bws-var-grid">
+                  ${varSnap.globals
+                    .map(
+                      (g) => `
+                    <div class="vx-bws-var-card">
+                      <span class="vx-bws-var-name">global.${this.escapeHtml(g.name)}</span>
+                      <span class="vx-bws-var-val">${this.escapeHtml(g.value)}</span>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                  ${varSnap.locals
+                    .map(
+                      (l) => `
+                    <div class="vx-bws-var-card">
+                      <span class="vx-bws-var-name">local.${this.escapeHtml(l.name)}</span>
+                      <span class="vx-bws-var-val">${this.escapeHtml(l.value)}</span>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                  ${varSnap.networkSynced
+                    .map(
+                      (n) => `
+                    <div class="vx-bws-var-card synced">
+                      <span class="vx-bws-var-name">net.${this.escapeHtml(n.name)}</span>
+                      <span class="vx-bws-var-val">${this.escapeHtml(n.value)}</span>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                  ${varSnap.lists
+                    .map(
+                      (ls) => `
+                    <div class="vx-bws-var-card">
+                      <span class="vx-bws-var-name">list.${this.escapeHtml(ls.name)} (${ls.length})</span>
+                      <span class="vx-bws-var-val">${this.escapeHtml(ls.preview || '[]')}</span>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                </div>
+                <div class="vx-bws-var-grid" style="margin-top:6px;">
+                  <div class="vx-bws-var-card">
+                    <span class="vx-bws-var-name">Entity XYZ</span>
+                    <span class="vx-bws-var-val">${posX}, ${posY}, ${posZ}</span>
+                  </div>
+                  <div class="vx-bws-var-card">
+                    <span class="vx-bws-var-name">HP · Ground</span>
+                    <span class="vx-bws-var-val">${hpVal} · ${grounded}</span>
+                  </div>
+                  <div class="vx-bws-var-card">
+                    <span class="vx-bws-var-name">DDA Ray</span>
+                    <span class="vx-bws-var-val">${ddaDist} vox</span>
+                  </div>
+                </div>
+              </div>
+            `
+                  : `
+              <div class="vx-bws-insp-section">
+                <div class="vx-bws-insp-header">
+                  <span>COMPILED JS PREVIEW</span>
+                  <span>${hatCount} stacks</span>
+                </div>
+                <pre class="vx-bws-code-box" id="vx-bws-jit-code">${this.escapeHtml(
+                  this.compiledProgram.generatedJsSource
+                )}</pre>
+              </div>
+            `
+            }
             </div>
           </aside>
         </div>
 
         ${this.showSerializerModal ? this.renderSerializerModalHtml() : ''}
+        ${this.showMakeBlockModal ? this.renderMakeBlockModalHtml() : ''}
+        ${this.showExtensionsModal ? this.renderExtensionsModalHtml() : ''}
       </div>
     `;
 
@@ -651,6 +1119,10 @@ export class BlockWorkspace {
         if (t.kind === 'label') return t.text || '';
         if (t.socketType === 'boolean') return '< >';
         if (t.socketType === 'dropdown') {
+          if (t.socketName && isEntityDropdownSocket(def.opcode, t.socketName)) {
+            const defaultTarget = this.getDefaultCollisionTarget();
+            return `[${formatCollisionTargetLabel(defaultTarget, this.entityOptions)}]`;
+          }
           const opt = t.options?.find((o) => o.value === String(t.defaultValue));
           return `[${opt ? opt.label : t.defaultValue}]`;
         }
@@ -733,6 +1205,9 @@ export class BlockWorkspace {
       const m = this.layout.metrics[blockId];
       if (!blk || !m) return;
 
+      const def = getBlockDefinition(blk.opcode);
+      const isCollapsedHat = def.shape === 'HAT' && this.collapsedHatIds.has(blk.id);
+
       const blockEl = this.createBlockDomElement(blk, m, zDepth);
       blocksLayerEl.appendChild(blockEl);
       this.blockDomMap.set(blk.id, blockEl);
@@ -742,6 +1217,21 @@ export class BlockWorkspace {
         if (sock.occupiedBlockId && this.graph.blocks[sock.occupiedBlockId]) {
           renderSubtree(sock.occupiedBlockId, zDepth + 2);
         }
+      }
+
+      if (isCollapsedHat) {
+        // Show a compact collapsed summary chip instead of the attached stack
+        const hiddenCount = Math.max(0, collectSubtreeBlockIds(this.graph, blk.id).size - 1);
+        if (hiddenCount > 0) {
+          const badge = document.createElement('button');
+          badge.type = 'button';
+          badge.className = 'vx-bws-collapsed-chip';
+          badge.dataset.toggleCollapseHat = blk.id;
+          badge.style.transform = `translate3d(${m.worldX + 12}px, ${m.worldY + m.ownHeight + 4}px, 0)`;
+          badge.textContent = `▸ ${hiddenCount} collapsed block${hiddenCount === 1 ? '' : 's'} — click to expand`;
+          blocksLayerEl.appendChild(badge);
+        }
+        return;
       }
 
       // Render C_BLOCK inner mouths
@@ -773,13 +1263,26 @@ export class BlockWorkspace {
     zDepth: number
   ): HTMLElement {
     const def = getBlockDefinition(blk.opcode);
+    const diags = this.diagnosticsByBlock.get(blk.id) ?? [];
+    const hasErr = diags.some((d) => d.severity === 'error');
+    const hasWarn = !hasErr && diags.length > 0;
+    const isStepActive = this.stepDebugger.activeBlockId === blk.id;
+    const isCollapsedHat = def.shape === 'HAT' && this.collapsedHatIds.has(blk.id);
+
     const el = document.createElement('div');
-    el.className = `vx-bws-block vx-bws-block-node vx-bws-shape-${def.shape.toLowerCase()}`;
+    el.className = [
+      `vx-bws-block vx-bws-block-node vx-bws-shape-${def.shape.toLowerCase()}`,
+      hasErr ? 'vx-bws-has-error' : '',
+      hasWarn ? 'vx-bws-has-warn' : '',
+      isStepActive ? 'vx-bws-step-active' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
     el.dataset.blockId = blk.id;
     el.style.transform = `translate3d(${m.worldX}px, ${m.worldY}px, 0)`;
     el.style.width = `${m.width}px`;
     el.style.height = `${m.ownHeight}px`;
-    el.style.zIndex = String(zDepth);
+    el.style.zIndex = String(isStepActive ? zDepth + 20 : zDepth);
 
     const pathD = buildBlockSvgPathForMetrics(def, m);
 
@@ -852,17 +1355,22 @@ export class BlockWorkspace {
             </button>
           `;
         } else if (sock.socketType === 'dropdown') {
+          const currentVal = String(inpState.literal);
+          const dropdownOptions =
+            isEntityDropdownSocket(blk.opcode, tokDef.socketName)
+              ? buildCollisionTargetOptions(this.entityOptions, this.activeEntityId, currentVal)
+              : tokDef.options || [];
           tokensHtml += `
             <select class="vx-bws-sock-select" data-sock-input="${blk.id}" data-socket-name="${
               tokDef.socketName
             }" style="left:${sock.localX}px; top:${sock.localY}px; width:${
               sock.width
             }px; height:${sock.height}px;">
-              ${(tokDef.options || [])
+              ${dropdownOptions
                 .map(
                   (opt) => `
                 <option value="${this.escapeHtml(opt.value)}" ${
-                  String(inpState.literal) === opt.value ? 'selected' : ''
+                  currentVal === opt.value ? 'selected' : ''
                 }>${this.escapeHtml(opt.label)}</option>
               `
                 )
@@ -893,6 +1401,22 @@ export class BlockWorkspace {
       }
     }
 
+    const hatCollapseBtn =
+      def.shape === 'HAT' && blk.nextId
+        ? `<button type="button" class="vx-bws-hat-collapse-btn" data-toggle-collapse-hat="${this.escapeHtml(
+            blk.id
+          )}" title="${isCollapsedHat ? 'Expand script group' : 'Collapse script group'}">${
+            isCollapsedHat ? '▸' : '▾'
+          }</button>`
+        : '';
+
+    const diagBadge =
+      diags.length > 0
+        ? `<span class="vx-bws-diag-badge ${hasErr ? 'error' : 'warning'}" title="${this.escapeHtml(
+            diags.map((d) => d.message).join(' | ')
+          )}">${hasErr ? '!' : '?'}</span>`
+        : '';
+
     el.innerHTML = `
       <svg class="vx-bws-block-svg" width="${m.width + 4}" height="${
         m.ownHeight + 8
@@ -903,13 +1427,15 @@ export class BlockWorkspace {
       <div class="vx-bws-block-tokens">
         ${tokensHtml}
       </div>
+      ${hatCollapseBtn}
+      ${diagBadge}
     `;
 
     return el;
   }
 
   /**
-   * Renders the JSON Export / Import modal for `WorkspaceSerializer`.
+   * Renders the JSON Export / Import modal for `WorkspaceSerializer` with guided error recovery.
    */
   private renderSerializerModalHtml(): string {
     const jsonText = serializeWorkspace(this.graph, true);
@@ -924,6 +1450,11 @@ export class BlockWorkspace {
             <p class="vx-bws-modal-desc">
               Copy this compact JSON payload to save your Scratch block graph or paste a serialized JSON payload below and click <b>Load JSON into Workspace</b>.
             </p>
+            ${
+              this.serializerFeedback
+                ? `<div class="vx-bws-import-error">${this.escapeHtml(this.serializerFeedback)}</div>`
+                : ''
+            }
             <textarea class="vx-bws-modal-textarea" id="vx-bws-json-textarea" spellcheck="false">${this.escapeHtml(
               jsonText
             )}</textarea>
@@ -931,6 +1462,108 @@ export class BlockWorkspace {
           <div class="vx-bws-modal-footer">
             <button type="button" class="vx-bws-btn" id="vx-bws-btn-reset-default">Reset Default Starter Stacks</button>
             <button type="button" class="vx-bws-btn vx-bws-btn-amber" id="vx-bws-btn-load-json">Load JSON into Workspace</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * Renders the "+ Make a Block" modal for creating reusable custom function blocks cleanly.
+   */
+  private renderMakeBlockModalHtml(): string {
+    return `
+      <div class="vx-bws-modal-backdrop" id="vx-bws-makeblock-backdrop">
+        <div class="vx-bws-modal" style="max-width:440px;">
+          <div class="vx-bws-modal-header">
+            <span>MAKE A REUSABLE CUSTOM BLOCK</span>
+            <button type="button" class="vx-bws-btn" id="vx-bws-makeblock-close">Cancel</button>
+          </div>
+          <div class="vx-bws-modal-body">
+            <p class="vx-bws-modal-desc">
+              Creates a reusable <b>Define Function</b> hat plus a matching <b>Call Function</b> block on your canvas so you can reuse the same logic from any event.
+            </p>
+            <label style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:#cbd5e1;">
+              <span>Custom Block Name</span>
+              <input type="text" id="vx-bws-custom-fn-name" class="vx-bws-search-input" value="super_jump" placeholder="e.g. respawn_player, combo_attack" />
+            </label>
+          </div>
+          <div class="vx-bws-modal-footer">
+            <button type="button" class="vx-bws-btn vx-bws-btn-amber" id="vx-bws-makeblock-create">Create Custom Block</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  /**
+   * Renders the Scratch 3.0-style Extension Gallery Modal so creators add only the block packs they need.
+   */
+  private renderExtensionsModalHtml(): string {
+    const enabledSet = new Set(getEffectiveEnabledExtensions(this.graph));
+    const usedSet = new Set(detectUsedExtensionsInGraph(this.graph));
+
+    return `
+      <div class="vx-bws-modal-backdrop" id="vx-bws-ext-backdrop">
+        <div class="vx-bws-modal vx-bws-ext-modal">
+          <div class="vx-bws-modal-header">
+            <span>SCRATCH EXTENSIONS — ADD ONLY THE BLOCKS YOU NEED</span>
+            <button type="button" class="vx-bws-btn" id="vx-bws-ext-close">Done</button>
+          </div>
+          <div class="vx-bws-modal-body">
+            <p class="vx-bws-modal-desc">
+              Your toolbox starts with the <b>7 Core Scratch categories</b> (Events, Motion, Control, Sensing, Operators, Variables, Appearance). Add any specialized Voxl extension below to unlock its blocks in this script.
+            </p>
+            ${
+              this.extensionFeedback
+                ? `<div class="vx-bws-import-error" style="margin-bottom:10px;">${this.escapeHtml(
+                    this.extensionFeedback
+                  )}</div>`
+                : ''
+            }
+            <div class="vx-bws-ext-grid">
+              ${SCRATCH_EXTENSIONS.map((ext) => {
+                const isAdded = enabledSet.has(ext.id);
+                const isUsedOnCanvas = usedSet.has(ext.id);
+                const blkCount = getExtensionBlockCount(ext.id);
+                return `
+                  <div class="vx-bws-ext-card ${isAdded ? 'added' : ''}" style="--ext-accent:${ext.color}">
+                    <div class="vx-bws-ext-card-top">
+                      <span class="vx-bws-ext-code" style="background:${ext.color}">${this.escapeHtml(
+                        ext.shortLabel
+                      )}</span>
+                      <div class="vx-bws-ext-title-col">
+                        <strong>${this.escapeHtml(ext.name)}</strong>
+                        <span>${blkCount} blocks${
+                          ext.recommendedFor ? ` · ${this.escapeHtml(ext.recommendedFor)}` : ''
+                        }</span>
+                      </div>
+                    </div>
+                    <p class="vx-bws-ext-desc">${this.escapeHtml(ext.description)}</p>
+                    <div class="vx-bws-ext-card-foot">
+                      ${
+                        isAdded
+                          ? `<span class="vx-bws-ext-status">${
+                              isUsedOnCanvas ? 'In Use on Canvas' : 'Added to Toolbox'
+                            }</span>
+                             ${
+                               isUsedOnCanvas
+                                 ? `<button type="button" class="vx-bws-btn" data-open-ext-cat="${this.escapeHtml(
+                                     ext.categories[0]
+                                   )}">Open</button>`
+                                 : `<button type="button" class="vx-bws-btn" data-remove-ext="${this.escapeHtml(
+                                     ext.id
+                                   )}">Remove</button>`
+                             }`
+                          : `<button type="button" class="vx-bws-btn vx-bws-btn-amber" data-add-ext="${this.escapeHtml(
+                              ext.id
+                            )}">+ Add Extension</button>`
+                      }
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
           </div>
         </div>
       </div>
@@ -964,6 +1597,19 @@ export class BlockWorkspace {
     });
 
     // 3. Top Action Buttons
+    this.container.querySelector<HTMLElement>('#vx-bws-btn-undo')?.addEventListener('click', () => {
+      this.performUndo();
+    });
+    this.container.querySelector<HTMLElement>('#vx-bws-btn-redo')?.addEventListener('click', () => {
+      this.performRedo();
+    });
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-btn-make-block')
+      ?.addEventListener('click', () => {
+        this.showMakeBlockModal = true;
+        this.render();
+      });
+
     this.container
       .querySelector<HTMLElement>('#vx-bws-btn-test-compile')
       ?.addEventListener('click', () => {
@@ -982,8 +1628,174 @@ export class BlockWorkspace {
     this.container
       .querySelector<HTMLElement>('#vx-bws-btn-json')
       ?.addEventListener('click', () => {
+        this.serializerFeedback = '';
         this.showSerializerModal = true;
         this.render();
+      });
+
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-btn-extensions')
+      ?.addEventListener('click', () => {
+        this.openExtensionsGallery();
+      });
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-btn-extensions-top')
+      ?.addEventListener('click', () => {
+        this.openExtensionsGallery();
+      });
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-pin-left')
+      ?.addEventListener('click', () => {
+        this.palettePinned = !this.palettePinned;
+        this.render();
+      });
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-pin-right')
+      ?.addEventListener('click', () => {
+        this.inspectorPinned = !this.inspectorPinned;
+        this.render();
+      });
+
+    // Extension Gallery modal actions
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-ext-close')
+      ?.addEventListener('click', () => {
+        this.showExtensionsModal = false;
+        this.extensionFeedback = '';
+        this.render();
+      });
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-ext-backdrop')
+      ?.addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) {
+          this.showExtensionsModal = false;
+          this.extensionFeedback = '';
+          this.render();
+        }
+      });
+    this.container.querySelectorAll<HTMLElement>('[data-add-ext]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const extId = btn.dataset.addExt;
+        if (!extId) return;
+        this.extensionFeedback = '';
+        this.enableExtension(extId);
+      });
+    });
+    this.container.querySelectorAll<HTMLElement>('[data-remove-ext]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const extId = btn.dataset.removeExt;
+        if (!extId) return;
+        const res = removeExtensionFromGraph(this.graph, extId);
+        if (!res.removed && res.reason) {
+          this.extensionFeedback = res.reason;
+        } else {
+          this.extensionFeedback = '';
+          this.lastExecutionNotice = `Removed extension from toolbox.`;
+        }
+        this.recompileAndRender(true);
+      });
+    });
+    this.container.querySelectorAll<HTMLElement>('[data-open-ext-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const catId = btn.dataset.openExtCat as ScratchCategoryId;
+        if (catId) this.selectedCategory = catId;
+        this.showExtensionsModal = false;
+        this.palettePinned = true;
+        this.render();
+      });
+    });
+
+    // 3b. Right Inspector Tabs, Diagnostics focus, Collapsible Hat toggles, Step Debugger
+    this.container.querySelectorAll<HTMLElement>('[data-insp-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.inspTab as 'help' | 'debug' | 'jit';
+        if (tab) {
+          this.inspectorTab = tab;
+          this.render();
+        }
+      });
+    });
+
+    this.container.querySelectorAll<HTMLElement>('[data-toggle-collapse-hat]').forEach((btn) => {
+      btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const hatId = btn.dataset.toggleCollapseHat;
+        if (!hatId) return;
+        if (this.collapsedHatIds.has(hatId)) this.collapsedHatIds.delete(hatId);
+        else this.collapsedHatIds.add(hatId);
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll<HTMLElement>('[data-focus-block]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const blkId = btn.dataset.focusBlock;
+        if (!blkId) return;
+        const blk = this.graph.blocks[blkId];
+        if (blk) {
+          this.selectedHelpOpcode = blk.opcode;
+          this.graph.panX = Math.round(120 - blk.x * (this.graph.zoom || 1));
+          this.graph.panY = Math.round(90 - blk.y * (this.graph.zoom || 1));
+          this.lastExecutionNotice = `Focused diagnostic on block "${blk.opcode}".`;
+          this.render();
+        }
+      });
+    });
+
+    this.container
+      .querySelector<HTMLSelectElement>('#vx-bws-dbg-hat-select')
+      ?.addEventListener('change', (e) => {
+        const hatId = (e.currentTarget as HTMLSelectElement).value;
+        if (hatId) this.stepDebugger.loadHat(this.graph, hatId);
+        else this.stepDebugger.clear();
+        this.render();
+      });
+
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-dbg-step')
+      ?.addEventListener('click', async () => {
+        const res = await this.stepDebugger.stepOnce(this.graph, this.callbacks.getHost());
+        this.lastExecutionNotice = res.message;
+        this.render();
+      });
+
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-dbg-reset')
+      ?.addEventListener('click', () => {
+        this.stepDebugger.reset();
+        this.render();
+      });
+
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-refresh-vars')
+      ?.addEventListener('click', () => {
+        this.render();
+      });
+
+    // Make-a-Block modal buttons
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-makeblock-close')
+      ?.addEventListener('click', () => {
+        this.showMakeBlockModal = false;
+        this.render();
+      });
+
+    this.container
+      .querySelector<HTMLElement>('#vx-bws-makeblock-create')
+      ?.addEventListener('click', () => {
+        const inp = this.container.querySelector<HTMLInputElement>('#vx-bws-custom-fn-name');
+        const raw = (inp?.value || 'custom_action').trim().replace(/\s+/g, '_');
+        if (!raw) return;
+        this.pushHistorySnapshot(`Create custom block ${raw}`);
+        addExtensionToGraph(this.graph, 'functions');
+        const defBlk = createWorkspaceBlock('func_define', 420, 40, { NAME: raw });
+        const callBlk = createWorkspaceBlock('func_call', 420, 120, { NAME: raw });
+        this.graph.blocks[defBlk.id] = defBlk;
+        this.graph.blocks[callBlk.id] = callBlk;
+        this.showMakeBlockModal = false;
+        this.lastExecutionNotice = `Created reusable custom block "${raw}" (My Blocks extension enabled).`;
+        this.recompileAndRender(true);
       });
 
     // 4. Individual HAT Stack Trigger Buttons
@@ -996,11 +1808,12 @@ export class BlockWorkspace {
       });
     });
 
-    // 5. Serializer Modal Buttons
+    // 5. Serializer Modal Buttons (with Guided Failed-Import Recovery)
     this.container
       .querySelector<HTMLElement>('#vx-bws-modal-close')
       ?.addEventListener('click', () => {
         this.showSerializerModal = false;
+        this.serializerFeedback = '';
         this.render();
       });
 
@@ -1008,18 +1821,29 @@ export class BlockWorkspace {
       .querySelector<HTMLElement>('#vx-bws-btn-load-json')
       ?.addEventListener('click', () => {
         const ta = this.container.querySelector<HTMLTextAreaElement>('#vx-bws-json-textarea');
-        if (ta && ta.value.trim()) {
-          this.graph = deserializeWorkspace(ta.value.trim());
-          this.showSerializerModal = false;
-          this.lastExecutionNotice = 'Loaded workspace graph from serialized JSON.';
-          this.recompileAndRender(true);
+        if (!ta) return;
+        const recovered = parseAndRecoverJsonImport(ta.value);
+        if (!recovered.ok) {
+          this.serializerFeedback = `${recovered.errorTitle}: ${recovered.errorDetail} — ${recovered.suggestion}`;
+          this.render();
+          return;
         }
+        this.pushHistorySnapshot('Import Workspace JSON');
+        this.graph = deserializeWorkspace(JSON.stringify(recovered.data));
+        this.showSerializerModal = false;
+        this.serializerFeedback = '';
+        this.lastExecutionNotice = recovered.repaired
+          ? `Loaded workspace JSON (${recovered.repairNote}).`
+          : 'Loaded workspace graph from serialized JSON.';
+        this.recompileAndRender(true);
       });
 
     this.container
       .querySelector<HTMLElement>('#vx-bws-btn-reset-default')
       ?.addEventListener('click', () => {
+        this.pushHistorySnapshot('Reset Default Stacks');
         this.showSerializerModal = false;
+        this.serializerFeedback = '';
         const fresh = deserializeWorkspace('');
         this.graph = fresh;
         this.lastExecutionNotice = 'Restored default starter Scratch stacks.';
@@ -1036,6 +1860,8 @@ export class BlockWorkspace {
         if (!blockId || !socketName) return;
         const blk = this.graph.blocks[blockId];
         if (!blk || !blk.inputs[socketName]) return;
+        this.pushHistorySnapshot(`Edit ${blk.opcode}`);
+        this.selectedHelpOpcode = blk.opcode;
 
         if (target instanceof HTMLInputElement && target.type === 'number') {
           const num = parseFloat(target.value);
@@ -1056,33 +1882,48 @@ export class BlockWorkspace {
         if (!blockId || !socketName) return;
         const blk = this.graph.blocks[blockId];
         if (!blk || !blk.inputs[socketName]) return;
+        this.pushHistorySnapshot(`Toggle ${blk.opcode}`);
+        this.selectedHelpOpcode = blk.opcode;
         blk.inputs[socketName].literal = Number(blk.inputs[socketName].literal) !== 0 ? 0 : 1;
         this.recompileAndRender(true);
       });
     });
 
-    // 7. Flyout Block Spawning (Drag out of flyout clones a live block right under the pointer!)
-    this.container.querySelectorAll<HTMLElement>('[data-flyout-opcode]').forEach((item) => {
-      item.addEventListener('pointerdown', (e: PointerEvent) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const opcode = item.dataset.flyoutOpcode;
-        if (!opcode) return;
+    const bindQuickAddExtHints = (root: ParentNode) => {
+      root.querySelectorAll<HTMLElement>('[data-quick-add-ext]').forEach((btn) => {
+        btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const extId = btn.dataset.quickAddExt;
+          if (!extId) return;
+          this.palettePinned = true;
+          this.enableExtension(extId);
+        });
+      });
+    };
 
-        const worldPt = this.clientToWorkspaceCoords(e.clientX, e.clientY);
-        const spawnX = Math.round(worldPt.x - 36);
-        const spawnY = Math.round(worldPt.y - 16);
-        const newBlk = createWorkspaceBlock(opcode, spawnX, spawnY);
-        this.graph.blocks[newBlk.id] = newBlk;
-
-        this.recompileAndRender(true);
-        const spawnedEl = this.blockDomMap.get(newBlk.id);
-        if (spawnedEl && this.viewportEl) {
-          this.startBlockPointerDrag(e, newBlk.id, true);
+    // 6b. Live Search Input (updates flyout list in-place so typing never loses focus)
+    const searchInput = this.container.querySelector<HTMLInputElement>('#vx-bws-search');
+    if (searchInput) {
+      searchInput.addEventListener('pointerdown', (e) => e.stopPropagation());
+      searchInput.addEventListener('input', () => {
+        this.searchQuery = searchInput.value;
+        const flyoutListEl = this.container.querySelector<HTMLElement>('#vx-bws-flyout-list');
+        const filtered = this.getFilteredFlyoutDefinitions();
+        if (flyoutListEl) {
+          flyoutListEl.innerHTML = this.renderFlyoutListContentHtml(filtered);
+          this.bindFlyoutItemHandlers(flyoutListEl);
+          bindQuickAddExtHints(flyoutListEl);
         }
       });
-    });
+    }
+
+    // 7. Flyout Block Spawning (Drag out of flyout clones a live block right under the pointer!)
+    const flyoutListEl = this.container.querySelector<HTMLElement>('#vx-bws-flyout-list');
+    if (flyoutListEl) {
+      this.bindFlyoutItemHandlers(flyoutListEl);
+      bindQuickAddExtHints(flyoutListEl);
+    }
 
     // 8. Workspace Block Pointer Dragging (with sub-stack detaching & socket extraction)
     this.blockDomMap.forEach((blockEl, blockId) => {
@@ -1222,6 +2063,12 @@ export class BlockWorkspace {
     const blk = this.graph.blocks[blockId];
     const m = this.layout.metrics[blockId];
     if (!blk || !m || !this.viewportEl) return;
+
+    this.selectedHelpOpcode = blk.opcode;
+    this.updateBlockHelpCardDom();
+    if (!spawnedFromFlyout) {
+      this.pushHistorySnapshot(`Move ${blk.opcode}`);
+    }
 
     // Preserve current world coordinates before detaching from parent
     blk.x = m.worldX;

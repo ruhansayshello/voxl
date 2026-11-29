@@ -39,6 +39,7 @@ export interface CompactWorkspacePayload {
   pan: [number, number, number];
   vars: Record<string, number>;
   blocks: Record<string, CompactSerializedBlock>;
+  ext?: string[];
 }
 
 /**
@@ -81,6 +82,9 @@ export function serializeWorkspace(
     ],
     vars: { ...graph.variables },
     blocks: compactBlocks,
+    ...(Array.isArray(graph.enabledExtensions) && graph.enabledExtensions.length > 0
+      ? { ext: [...new Set(graph.enabledExtensions)] }
+      : {}),
   };
 
   return JSON.stringify(payload, null, pretty ? 2 : undefined);
@@ -160,6 +164,9 @@ export function deserializeWorkspace(jsonString: string): BlockWorkspaceGraph {
         panX: Number.isFinite(panArr[0]) ? panArr[0] : 24,
         panY: Number.isFinite(panArr[1]) ? panArr[1] : 22,
         zoom: Number.isFinite(panArr[2]) ? Math.max(0.45, Math.min(1.75, panArr[2])) : 1,
+        ...(Array.isArray(payload.ext)
+          ? { enabledExtensions: payload.ext.filter((x): x is string => typeof x === 'string') }
+          : {}),
       };
     }
 
@@ -225,6 +232,13 @@ export function deserializeWorkspace(jsonString: string): BlockWorkspaceGraph {
         panX: Number.isFinite(Number(parsed.panX)) ? Number(parsed.panX) : 24,
         panY: Number.isFinite(Number(parsed.panY)) ? Number(parsed.panY) : 22,
         zoom: Number.isFinite(rawZoom) && rawZoom > 0 ? Math.max(0.45, Math.min(1.75, rawZoom)) : 1,
+        ...(Array.isArray(parsed.enabledExtensions)
+          ? {
+              enabledExtensions: parsed.enabledExtensions.filter(
+                (x: unknown): x is string => typeof x === 'string'
+              ),
+            }
+          : {}),
       };
     }
   } catch {

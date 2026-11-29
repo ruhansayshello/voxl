@@ -9,6 +9,10 @@
  * - BOOLEAN (pointed hexagon `< >` that drops strictly into hexagonal boolean sockets)
  */
 
+import { CORE_BLOCKS_CATALOG } from './catalog/CoreBlocksCatalog';
+import { ENGINE_BLOCKS_CATALOG } from './catalog/EngineBlocksCatalog';
+import { ADVANCED_BLOCKS_CATALOG } from './catalog/AdvancedBlocksCatalog';
+
 export type ScratchBlockShape =
   | 'HAT'
   | 'STACK'
@@ -18,15 +22,30 @@ export type ScratchBlockShape =
   | 'BOOLEAN';
 
 export type ScratchCategoryId =
-  | 'events'
   | 'motion'
-  | 'voxel'
-  | 'physics'
-  | 'looks'
-  | 'sensing'
+  | 'events'
   | 'control'
+  | 'sensing'
+  | 'physics'
+  | 'variables'
   | 'operators'
-  | 'variables';
+  | 'looks'
+  | 'animation'
+  | 'camera'
+  | 'ui'
+  | 'audio'
+  | 'voxel'
+  | 'vehicle'
+  | 'multiplayer'
+  | 'scene'
+  | 'input'
+  | 'ai'
+  | 'particles'
+  | 'debug'
+  | 'objects'
+  | 'functions'
+  | 'timelines'
+  | 'procedural';
 
 export type BlockSocketType =
   | 'number'
@@ -105,73 +124,50 @@ export interface BlockWorkspaceGraph {
   panX: number;
   panY: number;
   zoom: number;
+  /** Optional Scratch 3.0-style enabled extension IDs (in addition to auto-detected used extensions). */
+  enabledExtensions?: string[];
 }
 
 export const SCRATCH_CATEGORIES: readonly ScratchCategoryMeta[] = [
-  {
-    id: 'events',
-    label: 'Events',
-    shortLabel: 'EVT',
-    color: '#f59e0b',
-    strokeColor: '#f59e0b',
-  },
-  {
-    id: 'motion',
-    label: 'Motion',
-    shortLabel: 'MOT',
-    color: '#3b82f6',
-    strokeColor: '#3b82f6',
-  },
-  {
-    id: 'voxel',
-    label: 'Voxel World',
-    shortLabel: 'VOX',
-    color: '#06b6d4',
-    strokeColor: '#06b6d4',
-  },
-  {
-    id: 'physics',
-    label: 'Physics / Rigs',
-    shortLabel: 'PHY',
-    color: '#f43f5e',
-    strokeColor: '#f43f5e',
-  },
-  {
-    id: 'looks',
-    label: 'Looks / FX',
-    shortLabel: 'FX',
-    color: '#ec4899',
-    strokeColor: '#ec4899',
-  },
-  {
-    id: 'sensing',
-    label: 'Sensing (DDA)',
-    shortLabel: 'DDA',
-    color: '#10b981',
-    strokeColor: '#10b981',
-  },
-  {
-    id: 'control',
-    label: 'Control',
-    shortLabel: 'CTL',
-    color: '#a855f7',
-    strokeColor: '#a855f7',
-  },
-  {
-    id: 'operators',
-    label: 'Operators',
-    shortLabel: 'OPS',
-    color: '#84cc16',
-    strokeColor: '#84cc16',
-  },
-  {
-    id: 'variables',
-    label: 'Variables',
-    shortLabel: 'VAR',
-    color: '#f97316',
-    strokeColor: '#f97316',
-  },
+  { id: 'motion', label: 'Motion', shortLabel: 'MOT', color: '#3b82f6', strokeColor: '#3b82f6' },
+  { id: 'events', label: 'Events', shortLabel: 'EVT', color: '#f59e0b', strokeColor: '#f59e0b' },
+  { id: 'control', label: 'Control', shortLabel: 'CTL', color: '#a855f7', strokeColor: '#a855f7' },
+  { id: 'sensing', label: 'Sensing', shortLabel: 'SNS', color: '#10b981', strokeColor: '#10b981' },
+  { id: 'physics', label: 'Physics', shortLabel: 'PHY', color: '#f43f5e', strokeColor: '#f43f5e' },
+  { id: 'variables', label: 'Variables & Data', shortLabel: 'VAR', color: '#f97316', strokeColor: '#f97316' },
+  { id: 'operators', label: 'Operators', shortLabel: 'OPS', color: '#84cc16', strokeColor: '#84cc16' },
+  { id: 'looks', label: 'Appearance', shortLabel: 'MAT', color: '#ec4899', strokeColor: '#ec4899' },
+  { id: 'animation', label: 'Animation', shortLabel: 'ANM', color: '#d946ef', strokeColor: '#d946ef' },
+  { id: 'camera', label: 'Camera', shortLabel: 'CAM', color: '#0ea5e9', strokeColor: '#0ea5e9' },
+  { id: 'ui', label: 'UI & HUD', shortLabel: 'UI', color: '#14b8a6', strokeColor: '#14b8a6' },
+  { id: 'audio', label: 'Audio', shortLabel: 'AUD', color: '#eab308', strokeColor: '#eab308' },
+  { id: 'voxel', label: 'World & Voxel', shortLabel: 'VOX', color: '#06b6d4', strokeColor: '#06b6d4' },
+  { id: 'vehicle', label: 'Vehicle', shortLabel: 'VEH', color: '#ef4444', strokeColor: '#ef4444' },
+  { id: 'multiplayer', label: 'Multiplayer', shortLabel: 'NET', color: '#6366f1', strokeColor: '#6366f1' },
+  { id: 'scene', label: 'Game & Scene', shortLabel: 'SCN', color: '#22c55e', strokeColor: '#22c55e' },
+  { id: 'input', label: 'Input', shortLabel: 'INP', color: '#38bdf8', strokeColor: '#38bdf8' },
+  { id: 'ai', label: 'Advanced AI', shortLabel: 'AI', color: '#c084fc', strokeColor: '#c084fc' },
+  { id: 'particles', label: 'Particles & FX', shortLabel: 'VFX', color: '#fb923c', strokeColor: '#fb923c' },
+  { id: 'debug', label: 'Debug & Dev', shortLabel: 'DBG', color: '#94a3b8', strokeColor: '#94a3b8' },
+  { id: 'objects', label: 'Object Mgmt', shortLabel: 'OBJ', color: '#2dd4bf', strokeColor: '#2dd4bf' },
+  { id: 'functions', label: 'Custom Blocks', shortLabel: 'FN', color: '#fb7185', strokeColor: '#fb7185' },
+  { id: 'timelines', label: 'Timelines', shortLabel: 'SEQ', color: '#a3e635', strokeColor: '#a3e635' },
+  { id: 'procedural', label: 'Procedural', shortLabel: 'GEN', color: '#facc15', strokeColor: '#facc15' },
 ] as const;
+
+/**
+ * Returns true if the given block dropdown socket should dynamically list live scene entities.
+ */
+export function isEntityDropdownSocket(opcode: string, socketName: string): boolean {
+  if (socketName === 'TARGET' || socketName === 'PARENT') return true;
+  if (
+    socketName === 'TAG' &&
+    (opcode === 'event_when_rig_collides' || opcode === 'event_when_collision_ends')
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export const KEY_DROPDOWN_OPTIONS: BlockDropdownOption[] = [
   { label: 'Space', value: 'SPACE' },
@@ -185,12 +181,103 @@ export const KEY_DROPDOWN_OPTIONS: BlockDropdownOption[] = [
   { label: 'R', value: 'R' },
 ];
 
+export interface CollisionEntityOption {
+  id: string;
+  name: string;
+  tag: string;
+}
+
 export const TAG_DROPDOWN_OPTIONS: BlockDropdownOption[] = [
-  { label: 'Crystal / Crate', value: 'collectible' },
-  { label: 'Cliff Hazard', value: 'enemy' },
-  { label: 'Launch Ramp', value: 'prop' },
-  { label: 'Player 4x4 Rig', value: 'player' },
+  { label: 'Any Entity', value: 'any' },
+  { label: 'Any Collectible', value: 'collectible' },
+  { label: 'Any Enemy', value: 'enemy' },
+  { label: 'Any Prop', value: 'prop' },
+  { label: 'Any Player', value: 'player' },
 ];
+
+/**
+ * Builds dynamic dropdown options for `event_when_rig_collides` from the live entities
+ * in the current scene, followed by generic category fallbacks (backwards-compatible with
+ * tag-based rules and saved projects).
+ */
+export function buildCollisionTargetOptions(
+  entities: readonly CollisionEntityOption[],
+  activeEntityId?: string,
+  currentValue?: string
+): BlockDropdownOption[] {
+  const options: BlockDropdownOption[] = [];
+  const seenValues = new Set<string>();
+
+  for (let i = 0; i < entities.length; i++) {
+    const ent = entities[i];
+    const val = `entity:${ent.id}`;
+    if (activeEntityId && ent.id === activeEntityId && currentValue !== val) {
+      continue;
+    }
+    if (!seenValues.has(val)) {
+      seenValues.add(val);
+      options.push({
+        label: ent.name,
+        value: val,
+      });
+    }
+  }
+
+  for (let i = 0; i < TAG_DROPDOWN_OPTIONS.length; i++) {
+    const opt = TAG_DROPDOWN_OPTIONS[i];
+    if (!seenValues.has(opt.value)) {
+      seenValues.add(opt.value);
+      options.push(opt);
+    }
+  }
+
+  if (currentValue && !seenValues.has(currentValue)) {
+    const fallbackLabel = currentValue.startsWith('entity:')
+      ? `Missing Entity (${currentValue.slice(7)})`
+      : currentValue;
+    options.unshift({ label: fallbackLabel, value: currentValue });
+  }
+
+  return options;
+}
+
+/**
+ * Formats a collision target spec (`entity:<id>`, `any`, or a generic tag) into a
+ * human-readable label using the live scene entity list.
+ */
+export function formatCollisionTargetLabel(
+  targetSpec: string,
+  entities: readonly CollisionEntityOption[] = []
+): string {
+  const raw = String(targetSpec || 'any');
+  if (raw.startsWith('entity:')) {
+    const id = raw.slice(7);
+    const found = entities.find((e) => e.id === id);
+    return found ? found.name : `Missing Entity (${id})`;
+  }
+  const tagOpt = TAG_DROPDOWN_OPTIONS.find((o) => o.value === raw);
+  if (tagOpt) return tagOpt.label;
+  const byId = entities.find((e) => e.id === raw);
+  if (byId) return byId.name;
+  return raw;
+}
+
+/**
+ * Pure collision target matcher supporting specific scene entities (`entity:<id>`),
+ * wildcard (`any`), and generic category tags (`collectible`, `enemy`, `prop`, `player`).
+ */
+export function doesCollisionTargetMatch(
+  targetSpec: string,
+  other: { id: string; tag: string; name?: string }
+): boolean {
+  const spec = String(targetSpec || '').trim();
+  if (!spec) return false;
+  if (spec === 'any' || spec === '*') return true;
+  if (spec.startsWith('entity:')) {
+    return other.id === spec.slice(7);
+  }
+  return other.tag === spec || other.id === spec;
+}
 
 export const VARIABLE_DROPDOWN_OPTIONS: BlockDropdownOption[] = [
   { label: 'score', value: 'score' },
@@ -211,6 +298,11 @@ export const SHADER_DROPDOWN_OPTIONS: BlockDropdownOption[] = [
   { label: 'Comic Ink (Cel)', value: 'potato' },
   { label: 'Lambert Smooth', value: 'lambert' },
   { label: 'Tactical Wireframe', value: 'wireframe' },
+];
+
+export const ANIM_MODE_DROPDOWN_OPTIONS: BlockDropdownOption[] = [
+  { label: 'Play Once', value: 'once' },
+  { label: 'Loop Until Stopped', value: 'loop' },
 ];
 
 export const BLOCK_DEFINITIONS: Record<string, BlockDefinition> = {
@@ -257,11 +349,11 @@ export const BLOCK_DEFINITIONS: Record<string, BlockDefinition> = {
         kind: 'socket',
         socketName: 'TAG',
         socketType: 'dropdown',
-        defaultValue: 'collectible',
+        defaultValue: 'any',
         options: TAG_DROPDOWN_OPTIONS,
       },
     ],
-    tooltip: 'Fires when this entity collides with another entity matching the tag.',
+    tooltip: 'Fires when this entity collides with a chosen scene entity or category.',
   },
   event_every_tick: {
     opcode: 'event_every_tick',
@@ -474,6 +566,50 @@ export const BLOCK_DEFINITIONS: Record<string, BlockDefinition> = {
   // =========================================================================
   // 5. LOOKS / FX (STACK BLOCKS)
   // =========================================================================
+  looks_play_animation: {
+    opcode: 'looks_play_animation',
+    category: 'looks',
+    shape: 'STACK',
+    color: '#7c3aed',
+    strokeColor: '#a78bfa',
+    tokens: [
+      { kind: 'label', text: 'Play Animation' },
+      {
+        kind: 'socket',
+        socketName: 'CLIP',
+        socketType: 'string',
+        defaultValue: 'default',
+      },
+      { kind: 'label', text: 'speed' },
+      {
+        kind: 'socket',
+        socketName: 'SPEED',
+        socketType: 'number',
+        defaultValue: 1,
+        min: 0.1,
+        max: 4,
+        step: 0.1,
+      },
+      {
+        kind: 'socket',
+        socketName: 'MODE',
+        socketType: 'dropdown',
+        defaultValue: 'once',
+        options: ANIM_MODE_DROPDOWN_OPTIONS,
+      },
+    ],
+    tooltip:
+      'Plays a named animation clip (e.g. Wave, Walk, Attack, or "default") on this entity only when this Scratch block runs.',
+  },
+  looks_stop_animation: {
+    opcode: 'looks_stop_animation',
+    category: 'looks',
+    shape: 'STACK',
+    color: '#7c3aed',
+    strokeColor: '#a78bfa',
+    tokens: [{ kind: 'label', text: 'Stop Animation' }],
+    tooltip: 'Immediately stops any playing animation on this entity and returns it to rest pose.',
+  },
   looks_set_shader: {
     opcode: 'looks_set_shader',
     category: 'looks',
@@ -584,6 +720,15 @@ export const BLOCK_DEFINITIONS: Record<string, BlockDefinition> = {
     strokeColor: '#38bdf8',
     tokens: [{ kind: 'label', text: 'Rig Is Grounded on Voxels?' }],
     tooltip: 'True when the entity suspension is touching solid voxel terrain.',
+  },
+  sensing_is_animating: {
+    opcode: 'sensing_is_animating',
+    category: 'sensing',
+    shape: 'BOOLEAN',
+    color: '#0284c7',
+    strokeColor: '#38bdf8',
+    tokens: [{ kind: 'label', text: 'Is Animation Playing?' }],
+    tooltip: 'True while an animation triggered from Scratch Logic is currently playing on this entity.',
   },
   sensing_key_down: {
     opcode: 'sensing_key_down',
@@ -829,6 +974,9 @@ export const BLOCK_DEFINITIONS: Record<string, BlockDefinition> = {
     ],
     tooltip: 'Reports the current value of a global game variable.',
   },
+  ...CORE_BLOCKS_CATALOG,
+  ...ENGINE_BLOCKS_CATALOG,
+  ...ADVANCED_BLOCKS_CATALOG,
 };
 
 let _nextBlockUid = 1;
@@ -1061,9 +1209,9 @@ export function createDefaultEntityWorkspaceGraph(
     linkNext(debris1, relocate1);
     linkNext(relocate1, banner1);
 
-    // STACK 2 (Right): When Entity Collides With [Cliff Hazard] -> If <Rig Is Grounded?> -> Detonate Crater (4 + 1) & Comic Ink
+    // STACK 2 (Right): When Entity Collides With [Any Enemy] -> If <Rig Is Grounded?> -> Detonate Crater (4 + 1) & Comic Ink
     const hat2 = add(
-      createWorkspaceBlock('event_when_rig_collides', 372, 26, { TAG: 'enemy' }, 'p_hat_hazard')
+      createWorkspaceBlock('event_when_rig_collides', 424, 26, { TAG: 'enemy' }, 'p_hat_hazard')
     );
     const ifBlock = add(createWorkspaceBlock('control_if', 0, 0, {}, 'p_if_hazard'));
     const condGrounded = add(

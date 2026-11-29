@@ -30,6 +30,7 @@ export const BLOCK = {
   GLASS: 6,
   WATER: 7,
   SAND: 8,
+  BARRIER: 9,
 } as const;
 
 export type VoxelBlockId = (typeof BLOCK)[keyof typeof BLOCK];
@@ -49,6 +50,7 @@ export const BLOCK_CATALOG: readonly BlockCatalogEntry[] = [
   { id: BLOCK.WOOD, name: 'Timber', swatch: '#9b6a3e', shaderMatId: VOXEL_MAT_WOOD },
   { id: BLOCK.METAL, name: 'Steel', swatch: '#aebdcc', shaderMatId: VOXEL_MAT_METAL },
   { id: BLOCK.GLASS, name: 'Crystal', swatch: '#6dd5fa', shaderMatId: VOXEL_MAT_GLASS },
+  { id: BLOCK.BARRIER, name: 'Invisible', swatch: '#d946ef', shaderMatId: VOXEL_MAT_GLASS },
 ];
 
 export const VOXL_DEMO_PALETTE: Record<number, VoxelMesherPaletteEntry> = {
@@ -94,6 +96,13 @@ export const VOXL_DEMO_PALETTE: Record<number, VoxelMesherPaletteEntry> = {
     color: 0xd9c28a,
     topColor: 0xe3ce99,
     shaderMatId: VOXEL_MAT_DEFAULT,
+  },
+  [BLOCK.BARRIER]: {
+    color: 0xd946ef,
+    topColor: 0xf0abfc,
+    shaderMatId: VOXEL_MAT_GLASS,
+    transparent: true,
+    emissiveBoost: 1.25,
   },
 };
 
@@ -435,6 +444,59 @@ export function populatePresetWorld(
     buildCanyon(world);
   } else {
     buildSpire(world);
+  }
+
+  for (const c of chunks) {
+    world.markChunkDirty(c.slotIndex);
+  }
+  return chunks;
+}
+
+export const BASEPLATE_MIN_XZ = 16;
+export const BASEPLATE_MAX_XZ = 47;
+export const BASEPLATE_TOP_Y = 1;
+
+export type EmptyWorldFloorMode = boolean | 'baseplate';
+
+export function clearWorldToEmpty(
+  world: VoxelWorld,
+  floorMode: EmptyWorldFloorMode = false,
+): DemoChunkCoord[] {
+  const chunks = initDemoChunks(world);
+
+  for (let i = 0; i < world.maxDebris; i++) {
+    if (world.debrisActive[i]) {
+      world.releaseDebris(i);
+    }
+  }
+
+  for (const c of chunks) {
+    world.chunkVoxels[c.slotIndex].fill(BLOCK.AIR);
+  }
+
+  if (floorMode === true) {
+    const size = DEMO_CHUNK_X * DEMO_GRID_CHUNKS;
+    setBox(world, 0, 0, 0, size - 1, 0, size - 1, BLOCK.STONE);
+    setBox(world, 0, 1, 0, size - 1, 1, size - 1, BLOCK.GRASS);
+  } else if (floorMode === 'baseplate') {
+    // Centered 32x32 studio baseplate at y = 0 (surface at y = 1) with metal perimeter trim & origin marker
+    setBox(
+      world,
+      BASEPLATE_MIN_XZ,
+      0,
+      BASEPLATE_MIN_XZ,
+      BASEPLATE_MAX_XZ,
+      0,
+      BASEPLATE_MAX_XZ,
+      BLOCK.STONE,
+    );
+    // Crisp dark-metal perimeter border so the baseplate edges read clearly in 3D
+    setBox(world, BASEPLATE_MIN_XZ, 0, BASEPLATE_MIN_XZ, BASEPLATE_MAX_XZ, 0, BASEPLATE_MIN_XZ, BLOCK.METAL);
+    setBox(world, BASEPLATE_MIN_XZ, 0, BASEPLATE_MAX_XZ, BASEPLATE_MAX_XZ, 0, BASEPLATE_MAX_XZ, BLOCK.METAL);
+    setBox(world, BASEPLATE_MIN_XZ, 0, BASEPLATE_MIN_XZ, BASEPLATE_MIN_XZ, 0, BASEPLATE_MAX_XZ, BLOCK.METAL);
+    setBox(world, BASEPLATE_MAX_XZ, 0, BASEPLATE_MIN_XZ, BASEPLATE_MAX_XZ, 0, BASEPLATE_MAX_XZ, BLOCK.METAL);
+    // Subtle 2x2 center build-origin marker at (31..32, 0, 31..32)
+    setBox(world, 31, 0, 31, 32, 0, 32, BLOCK.METAL);
   }
 
   for (const c of chunks) {

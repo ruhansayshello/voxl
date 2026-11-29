@@ -525,18 +525,85 @@ function normalize3(v: [number, number, number]): [number, number, number] {
   return [v[0] / len, v[1] / len, v[2] / len];
 }
 
-function clampAngleRad(rad: number): number {
-  const max = Math.PI;
-  return Math.max(-max, Math.min(max, rad));
+type Quat4 = [number, number, number, number]; // [x, y, z, w]
+
+function quatMultiply(a: Quat4, b: Quat4): Quat4 {
+  const [ax, ay, az, aw] = a;
+  const [bx, by, bz, bw] = b;
+  return [
+    aw * bx + ax * bw + ay * bz - az * by,
+    aw * by - ax * bz + ay * bw + az * bx,
+    aw * bz + ax * by - ay * bx + az * bw,
+    aw * bw - ax * bx - ay * by - az * bz,
+  ];
+}
+
+function quatFromAxisAngle(axis: [number, number, number], angleRad: number): Quat4 {
+  const half = angleRad * 0.5;
+  const s = Math.sin(half);
+  return [axis[0] * s, axis[1] * s, axis[2] * s, Math.cos(half)];
+}
+
+function eulerXYZToQuat(rot: [number, number, number]): Quat4 {
+  // Matches Object3D / Three.js Euler('XYZ'): q = qX * qY * qZ
+  const cx = Math.cos(rot[0] * 0.5);
+  const sx = Math.sin(rot[0] * 0.5);
+  const cy = Math.cos(rot[1] * 0.5);
+  const sy = Math.sin(rot[1] * 0.5);
+  const cz = Math.cos(rot[2] * 0.5);
+  const sz = Math.sin(rot[2] * 0.5);
+  return [
+    sx * cy * cz + cx * sy * sz,
+    cx * sy * cz - sx * cy * sz,
+    cx * cy * sz + sx * sy * cz,
+    cx * cy * cz - sx * sy * sz,
+  ];
+}
+
+function quatToEulerXYZ(q: Quat4): [number, number, number] {
+  // Exact extraction for Euler('XYZ') from unit quaternion
+  const [x, y, z, w] = q;
+  const x2 = x + x;
+  const y2 = y + y;
+  const z2 = z + z;
+  const xx = x * x2;
+  const xy = x * y2;
+  const xz = x * z2;
+  const yy = y * y2;
+  const yz = y * z2;
+  const zz = z * z2;
+  const wx = w * x2;
+  const wy = w * y2;
+  const wz = w * z2;
+
+  const m11 = 1 - (yy + zz);
+  const m12 = xy - wz;
+  const m13 = xz + wy;
+  const m22 = 1 - (xx + zz);
+  const m23 = yz - wx;
+  const m32 = yz + wx;
+  const m33 = 1 - (xx + yy);
+
+  const ry = Math.asin(Math.max(-1, Math.min(1, m13)));
+  let rx = 0;
+  let rz = 0;
+  if (Math.abs(m13) < 0.9999999) {
+    rx = Math.atan2(-m23, m33);
+    rz = Math.atan2(-m12, m11);
+  } else {
+    rx = Math.atan2(m32, m22);
+    rz = 0;
+  }
+  return [rx, ry, rz];
 }
 
 /**
- * Computes natural, camera-aligned 3D limb rotation from screen drag deltas (dx, dy):
- * - Dragging UP (dy < 0) ALWAYS lifts/tilts the part UP on screen.
+ * Computes natural, camera-aligned 3D limb rotation from screen drag deltas (dx, dy)
+ * using true world-space quaternion composition (`qNext = qDelta * qBase`) with NO angle clamps:
+ * - Dragging UP (dy < 0) ALWAYS lifts/tilts the part UP on screen (even when already tilted!).
  * - Dragging DOWN (dy > 0) ALWAYS lowers/tilts the part DOWN on screen.
  * - Dragging RIGHT (dx > 0) ALWAYS moves/turns the part RIGHT on screen.
  * - Dragging LEFT (dx < 0) ALWAYS moves/turns the part LEFT on screen.
- * Works consistently across Front, Back, Left, and Right camera angles and all limb orientations.
  */
 export function computeCameraAlignedPoseDrag(
   part: VoxelPart,
@@ -544,7 +611,7 @@ export function computeCameraAlignedPoseDrag(
   dx: number,
   dy: number,
   camRight: [number, number, number],
-  camUp: [number, number, number],
+  _camUp: [number, number, number],
   sensitivity = 0.014
 ): [number, number, number] {
   const dRight = dx * sensitivity; // > 0 when dragging mouse RIGHT
@@ -562,51 +629,43 @@ export function computeCameraAlignedPoseDrag(
   const posedCom = rotateVecByEulerXYZ(localCom, baseRot);
   const comLen = Math.hypot(posedCom[0], posedCom[1], posedCom[2]);
 
-  // Upright heads/turrets (jointAxis === 'Y' with center of mass above neck) or centered root bodies:
-  // horizontal drag turns smoothly around world up (+Y), vertical drag pitches around -horizRight.
+  let axisH: [number, number, number];
+  let axisV: [number, number, number];
+
   if (comLen < 0.03 || (part.jointAxis === 'Y' && posedCom[1] / comLen > 0.45)) {
-    const ox = worldUp[0] * dRight - horizRight[0] * dUp;
-    const oy = worldUp[1] * dRight - horizRight[1] * dUp;
-    const oz = worldUp[2] * dRight - horizRight[2] * dUp;
-    return [
-      clampAngleRad(baseRot[0] + ox),
-      clampAngleRad(baseRot[1] + oy),
-      clampAngleRad(baseRot[2] + oz),
+    axisH = worldUp;
+    axisV = [-horizRight[0], -horizRight[1], -horizRight[2]];
+  } else {
+    const r: [number, number, number] = [
+      posedCom[0] / comLen,
+      posedCom[1] / comLen,
+      posedCom[2] / comLen,
     ];
+
+    const rawH = cross3(r, horizRight);
+    const lenH = Math.hypot(rawH[0], rawH[1], rawH[2]);
+    axisH = lenH > 0.25 ? [rawH[0] / lenH, rawH[1] / lenH, rawH[2] / lenH] : worldUp;
+
+    const rawV = cross3(r, worldUp);
+    const lenV = Math.hypot(rawV[0], rawV[1], rawV[2]);
+    axisV =
+      lenV > 0.25
+        ? [rawV[0] / lenV, rawV[1] / lenV, rawV[2] / lenV]
+        : [-horizRight[0], -horizRight[1], -horizRight[2]];
   }
 
-  const r: [number, number, number] = [posedCom[0] / comLen, posedCom[1] / comLen, posedCom[2] / comLen];
-
-  // Horizontal axis: torque axis = r x horizRight moves the tip r in +horizRight (screen right) direction!
-  const rawH = cross3(r, horizRight);
-  const lenH = Math.hypot(rawH[0], rawH[1], rawH[2]);
-  const axisH: [number, number, number] =
-    lenH > 0.25 ? [rawH[0] / lenH, rawH[1] / lenH, rawH[2] / lenH] : worldUp;
-
-  // Vertical axis: torque axis = r x worldUp moves horizontal limbs (wings/tails/raised arms) straight UP!
-  // For vertical hanging/raised limbs (parallel to worldUp, e.g. arms & legs at rest), rotate around
-  // -horizRight so dragging UP ALWAYS swings the limb forward toward the camera and UP (never backward)!
-  const rawV = cross3(r, worldUp);
-  const lenV = Math.hypot(rawV[0], rawV[1], rawV[2]);
-  const axisV: [number, number, number] =
-    lenV > 0.25
-      ? [rawV[0] / lenV, rawV[1] / lenV, rawV[2] / lenV]
-      : [-horizRight[0], -horizRight[1], -horizRight[2]];
-
-  const ox = axisH[0] * dRight + axisV[0] * dUp;
-  const oy = axisH[1] * dRight + axisV[1] * dUp;
-  const oz = axisH[2] * dRight + axisV[2] * dUp;
-
-  return [
-    clampAngleRad(baseRot[0] + ox),
-    clampAngleRad(baseRot[1] + oy),
-    clampAngleRad(baseRot[2] + oz),
-  ];
+  const qBase = eulerXYZToQuat(baseRot);
+  const qH = quatFromAxisAngle(axisH, dRight);
+  const qV = quatFromAxisAngle(axisV, dUp);
+  const qNext = quatMultiply(qV, quatMultiply(qH, qBase));
+  return quatToEulerXYZ(qNext);
 }
 
 /**
- * Computes natural, camera-aligned 3D position translation from screen drag deltas (dx, dy):
- * Dragging right moves along +camRight; dragging up moves along +camUp.
+ * Computes unlimited, camera-aligned 3D position translation across all 3 axes (no distance clamp!):
+ * - Dragging right moves along +camRight
+ * - Dragging up moves along +camUp
+ * - Optional depth drag (Shift+Drag) moves along +camForward (forward/back)
  */
 export function computeCameraAlignedPositionDrag(
   basePos: [number, number, number],
@@ -614,17 +673,30 @@ export function computeCameraAlignedPositionDrag(
   dy: number,
   camRight: [number, number, number],
   camUp: [number, number, number],
-  metersPerPixel = 0.005
+  metersPerPixel = 0.005,
+  depthDrag = false,
+  camForward?: [number, number, number]
 ): [number, number, number] {
   const rightN = normalize3(camRight);
   const upN = normalize3(camUp);
   const mr = dx * metersPerPixel;
   const mu = -dy * metersPerPixel;
-  const clamp = (v: number) => Math.max(-1.5, Math.min(1.5, v));
+
+  if (depthDrag) {
+    const fwdN = camForward
+      ? normalize3(camForward)
+      : normalize3(cross3(upN, rightN));
+    return [
+      basePos[0] + rightN[0] * mr + fwdN[0] * mu,
+      basePos[1] + rightN[1] * mr + fwdN[1] * mu,
+      basePos[2] + rightN[2] * mr + fwdN[2] * mu,
+    ];
+  }
+
   return [
-    clamp(basePos[0] + rightN[0] * mr + upN[0] * mu),
-    clamp(basePos[1] + rightN[1] * mr + upN[1] * mu),
-    clamp(basePos[2] + rightN[2] * mr + upN[2] * mu),
+    basePos[0] + rightN[0] * mr + upN[0] * mu,
+    basePos[1] + rightN[1] * mr + upN[1] * mu,
+    basePos[2] + rightN[2] * mr + upN[2] * mu,
   ];
 }
 

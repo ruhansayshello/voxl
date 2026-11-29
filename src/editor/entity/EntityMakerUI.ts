@@ -28,6 +28,7 @@ import {
 } from '../../engine';
 import {
   buildVoxelPartGeometry,
+  clonePartSnapshot,
   computeEntityStats,
   createBlankEntityAsset,
   createCustomVoxelPart,
@@ -46,6 +47,7 @@ import {
   VoxelEntityAsset,
   VoxelGridScale,
   VoxelPart,
+  VoxelPartSnapshot,
 } from './VoxelEntityModel';
 import {
   computeDragPreviewCells,
@@ -116,7 +118,7 @@ interface ActiveDragSculpt {
   partId: string;
   startCell: [number, number, number];
   currentCell: [number, number, number];
-  beforeSnapshot: Uint8Array;
+  beforeSnapshot: VoxelPartSnapshot;
   paintedAny: boolean;
 }
 
@@ -128,6 +130,8 @@ interface ActivePoseDrag {
   basePos: [number, number, number];
   camRight: [number, number, number];
   camUp: [number, number, number];
+  camForward: [number, number, number];
+  depthDrag: boolean;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -267,6 +271,9 @@ export class EntityMakerUI {
   private readonly timelineDockMount: HTMLDivElement;
   private readonly statusLineMount: HTMLDivElement;
   private readonly modalLayerMount: HTMLDivElement;
+  private leftPinned = false;
+  private rightPinned = false;
+  private timelinePinned = false;
 
   private readonly keydownHandler: (e: KeyboardEvent) => void;
 
@@ -412,6 +419,13 @@ export class EntityMakerUI {
 
   public loadEntityPreset(kind: 'truck' | 'hero' | 'blank'): void {
     this.loadPreset(kind);
+  }
+
+  public resetToBlankEntity(name = 'New Voxel Model'): void {
+    this.loadEntityAsset(
+      createBlankEntityAsset(name),
+      `Started fresh empty model "${name}" — Box Drag anywhere with auto-expanding bounds!`
+    );
   }
 
   public loadEntityAsset(asset: VoxelEntityAsset, toastMessage?: string): void {
@@ -824,7 +838,8 @@ export class EntityMakerUI {
    */
   public handleViewportPointerDown(e: PointerEvent): boolean {
     if (!this.visible || this.sandbox.active) return false;
-    if (e.button !== 0 || e.shiftKey || e.altKey) return false;
+    const allowShiftDepth = this.activeSubMode === 'animate' && this.poseDragMode === 'move';
+    if (e.button !== 0 || e.altKey || (e.shiftKey && !allowShiftDepth)) return false;
 
     const { origin, dir } = this.computeRay(e.clientX, e.clientY);
 
@@ -855,6 +870,8 @@ export class EntityMakerUI {
         basePos: [existing.pos[0], existing.pos[1], existing.pos[2]],
         camRight: basis.right,
         camUp: basis.up,
+        camForward: basis.forward,
+        depthDrag: e.shiftKey && this.poseDragMode === 'move',
       };
       this.renderTimelineDock();
       return true;
@@ -889,7 +906,7 @@ export class EntityMakerUI {
         partId: part.id,
         startCell,
         currentCell: [...startCell] as [number, number, number],
-        beforeSnapshot: new Uint8Array(part.voxels),
+        beforeSnapshot: clonePartSnapshot(part),
         paintedAny: false,
       };
       const cells = computeDragPreviewCells(
@@ -907,7 +924,7 @@ export class EntityMakerUI {
     // Paint Color & Eraser: continuous brush drag!
     if (this.activeTool === 'paint' || this.activeTool === 'eraser') {
       if (hitActive.isBaseplate) return false;
-      const beforeSnapshot = new Uint8Array(part.voxels);
+      const beforeSnapshot = clonePartSnapshot(part);
       this.activeDragSculpt = {
         tool: this.activeTool,
         partId: part.id,
@@ -997,12 +1014,16 @@ export class EntityMakerUI {
         const dx = e.clientX - this.activePoseDrag.startX;
         const dy = e.clientY - this.activePoseDrag.startY;
         if (this.poseDragMode === 'move') {
+          const depthActive = this.activePoseDrag.depthDrag || e.shiftKey;
           const nextPos = computeCameraAlignedPositionDrag(
             this.activePoseDrag.basePos,
             dx,
             dy,
             this.activePoseDrag.camRight,
-            this.activePoseDrag.camUp
+            this.activePoseDrag.camUp,
+            0.008,
+            depthActive,
+            this.activePoseDrag.camForward
           );
           setFlipbookFramePartTransform(clip, this.activePoseIndex, part.id, {
             rot: this.activePoseDrag.baseRot,
@@ -1010,7 +1031,7 @@ export class EntityMakerUI {
           });
           this.animFrame = clip.keyframes[this.activePoseIndex]?.frame ?? 0;
           this.applyCurrentPoses();
-          this.statusLineMount.textContent = `Moving "${part.name}" on Frame ${this.activePoseIndex + 1} (${nextPos[0].toFixed(2)}m, ${nextPos[1].toFixed(2)}m, ${nextPos[2].toFixed(2)}m) — release to save.`;
+          this.statusLineMount.textContent = `Moving "${part.name}" on Frame ${this.activePoseIndex + 1} (${nextPos[0].toFixed(2)}m, ${nextPos[1].toFixed(2)}m, ${nextPos[2].toFixed(2)}m)${depthActive ? ' [Depth]' : ''} — release to save.`;
         } else {
           const nextRot = computeCameraAlignedPoseDrag(
             part,
@@ -1273,7 +1294,11 @@ export class EntityMakerUI {
   private computeCameraBasisAt(
     clientX: number,
     clientY: number
-  ): { right: [number, number, number]; up: [number, number, number] } {
+  ): {
+    right: [number, number, number];
+    up: [number, number, number];
+    forward: [number, number, number];
+  } {
     const rC = this.computeRay(clientX, clientY);
     const rR = this.computeRay(clientX + 24, clientY);
     const rU = this.computeRay(clientX, clientY - 24);
@@ -1310,9 +1335,24 @@ export class EntityMakerUI {
       uz = 0;
     }
 
+    let fx = rC.dir.x;
+    let fy = rC.dir.y;
+    let fz = rC.dir.z;
+    const fLen = Math.hypot(fx, fy, fz);
+    if (fLen > 1e-5) {
+      fx /= fLen;
+      fy /= fLen;
+      fz /= fLen;
+    } else {
+      fx = 0;
+      fy = 0;
+      fz = -1;
+    }
+
     return {
       right: [rx, ry, rz],
       up: [ux, uy, uz],
+      forward: [fx, fy, fz],
     };
   }
 
@@ -1628,6 +1668,7 @@ export class EntityMakerUI {
 
   private renderLeftPanel(): void {
     this.leftPanelMount.replaceChildren();
+    this.leftPanelMount.classList.toggle('pinned', this.leftPinned);
 
     // 1. SIMPLIFIED BUILD & PAINT TOOLS
     const tools: Array<{ id: EntitySculptToolId; label: string; hint: string }> = [
@@ -1781,37 +1822,102 @@ export class EntityMakerUI {
       el('span', {}, `${this.entity.animations.length} anims`),
     ]);
 
-    this.leftPanelMount.appendChild(
+    const activeToolShort = this.activeTool.slice(0, 3).toUpperCase();
+    const leftRail = el('div', { className: 'vx-em-panel-rail', ariaHidden: 'true' }, [
+      el('span', { className: 'vx-em-rail-chip active', title: `Active Tool: ${this.activeTool}` }, activeToolShort),
+      el('span', {
+        className: 'vx-em-rail-swatch',
+        style: { backgroundColor: activeMat.hex },
+        title: `Active Color: ${activeMat.name}`,
+      }),
+      el('span', { className: 'vx-em-rail-chip', title: 'Sculpt & Paint Tools (Hover to expand)' }, 'BLD'),
+      el('span', { className: 'vx-em-rail-chip', title: 'Color Palette & Grid Scale (Hover to expand)' }, 'CLR'),
+    ]);
+
+    const leftExpanded = el('div', { className: 'vx-em-panel-expanded' }, [
+      el('div', { className: 'vx-em-panel-pin-bar' }, [
+        el('span', { className: 'vx-em-section-head' }, 'SCULPT & PALETTE'),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: `vx-em-mini-btn ${this.leftPinned ? 'amber' : ''}`,
+            title: 'Pin Sculpt Toolbar Open',
+            onClick: () => {
+              this.leftPinned = !this.leftPinned;
+              this.renderLeftPanel();
+            },
+          },
+          this.leftPinned ? 'PINNED' : 'PIN'
+        ),
+      ]),
       el('div', { className: 'vx-em-section' }, [
         el('div', { className: 'vx-em-section-head' }, 'BUILD & PAINT TOOLS'),
         toolGrid,
         symRow,
         undoRow,
-      ])
-    );
-
-    this.leftPanelMount.appendChild(
+      ]),
       el('div', { className: 'vx-em-section' }, [
         el('div', { className: 'vx-em-section-head' }, 'COLOR PALETTE (32)'),
         activeSwatchPreview,
         matGrid,
-      ])
-    );
-
-    this.leftPanelMount.appendChild(
+      ]),
       el('div', { className: 'vx-em-section' }, [
         el('div', { className: 'vx-em-section-head' }, 'BLOCK SIZE'),
         scaleRow,
         statsFooter,
-      ])
-    );
+      ]),
+    ]);
+
+    this.leftPanelMount.appendChild(leftRail);
+    this.leftPanelMount.appendChild(leftExpanded);
   }
 
   private renderRightPanel(): void {
     this.rightPanelMount.replaceChildren();
+    this.rightPanelMount.classList.toggle('pinned', this.rightPinned);
+
+    const rightRail = el('div', { className: 'vx-em-panel-rail', ariaHidden: 'true' }, [
+      el(
+        'span',
+        { className: 'vx-em-rail-chip active', title: `${this.entity.parts.length} Body Parts (Hover to expand)` },
+        this.activeSubMode === 'sandbox' ? 'SBX' : `P:${this.entity.parts.length}`
+      ),
+      el(
+        'span',
+        { className: 'vx-em-rail-chip', title: 'Inspector & Properties (Hover to expand)' },
+        this.activeSubMode === 'sandbox' ? `B:${this.entity.behaviors.length}` : 'INS'
+      ),
+    ]);
+
+    const rightExpanded = el('div', { className: 'vx-em-panel-expanded vx-em-right-scroll' }, [
+      el('div', { className: 'vx-em-panel-pin-bar' }, [
+        el(
+          'span',
+          { className: 'vx-em-section-head' },
+          this.activeSubMode === 'sandbox' ? 'SANDBOX & BEHAVIORS' : 'PARTS & INSPECTOR'
+        ),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: `vx-em-mini-btn ${this.rightPinned ? 'amber' : ''}`,
+            title: 'Pin Inspector Open',
+            onClick: () => {
+              this.rightPinned = !this.rightPinned;
+              this.renderRightPanel();
+            },
+          },
+          this.rightPinned ? 'PINNED' : 'PIN'
+        ),
+      ]),
+    ]);
+
+    this.rightPanelMount.appendChild(rightRail);
+    this.rightPanelMount.appendChild(rightExpanded);
 
     if (this.activeSubMode === 'sandbox') {
-      this.renderBehaviorsAndSandboxPanel();
+      this.renderBehaviorsAndSandboxPanel(rightExpanded);
       return;
     }
 
@@ -2062,7 +2168,7 @@ export class EntityMakerUI {
       ]);
     }
 
-    this.rightPanelMount.appendChild(
+    rightExpanded.appendChild(
       el('div', { className: 'vx-em-section' }, [
         el('div', { className: 'vx-em-section-head-row' }, [
           el('span', { className: 'vx-em-section-head' }, 'BODY PARTS'),
@@ -2239,10 +2345,10 @@ export class EntityMakerUI {
       );
     }
 
-    this.rightPanelMount.appendChild(el('div', { className: 'vx-em-section' }, selectedChildren));
+    rightExpanded.appendChild(el('div', { className: 'vx-em-section' }, selectedChildren));
   }
 
-  private renderBehaviorsAndSandboxPanel(): void {
+  private renderBehaviorsAndSandboxPanel(targetMount: HTMLElement): void {
     const sandboxControls = el('div', { className: 'vx-em-sandbox-actions' }, [
       el(
         'button',
@@ -2363,7 +2469,7 @@ export class EntityMakerUI {
       ]);
     });
 
-    this.rightPanelMount.appendChild(
+    targetMount.appendChild(
       el('div', { className: 'vx-em-section' }, [
         el('div', { className: 'vx-em-section-head' }, 'LIVE SANDBOX TEST'),
         sandboxControls,
@@ -2377,7 +2483,7 @@ export class EntityMakerUI {
       ])
     );
 
-    this.rightPanelMount.appendChild(
+    targetMount.appendChild(
       el('div', { className: 'vx-em-section' }, [
         el('div', { className: 'vx-em-section-head-row' }, [
           el('span', { className: 'vx-em-section-head' }, `BEHAVIORS (${this.entity.behaviors.length})`),
@@ -2413,10 +2519,39 @@ export class EntityMakerUI {
     this.timelineDockMount.replaceChildren();
     const showDock = this.activeSubMode === 'animate' && !this.sandbox.active;
     this.timelineDockMount.style.display = showDock ? 'flex' : 'none';
+    this.timelineDockMount.classList.toggle('pinned', this.timelinePinned);
     if (!showDock) return;
 
     const clip = this.getSelectedClip();
     const part = this.getSelectedPart();
+
+    const tlBar = el('div', { className: 'vx-em-tl-summary-bar' }, [
+      el('div', { className: 'vx-em-bar-group' }, [
+        el('span', { className: 'vx-em-tl-title' }, 'ANIMATOR TIMELINE'),
+        el(
+          'span',
+          { className: 'vx-em-axis-hint' },
+          clip ? `${clip.name} (${clip.keyframes.length} poses) · Hover to expand` : 'Hover to expand'
+        ),
+      ]),
+      el(
+        'button',
+        {
+          type: 'button',
+          className: `vx-em-mini-btn ${this.timelinePinned ? 'amber' : ''}`,
+          title: 'Pin Animator Timeline Open',
+          onClick: () => {
+            this.timelinePinned = !this.timelinePinned;
+            this.renderTimelineDock();
+          },
+        },
+        this.timelinePinned ? 'PINNED' : 'PIN'
+      ),
+    ]);
+    this.timelineDockMount.appendChild(tlBar);
+
+    const tlBody = el('div', { className: 'vx-em-tl-expanded' });
+    this.timelineDockMount.appendChild(tlBody);
 
     // ROW 1: Animation Clip Switcher + Inline "+ New Animation" + Playback & Onion Skin Controls
     const clipTabs = this.entity.animations.map((c) =>
@@ -2602,10 +2737,10 @@ export class EntityMakerUI {
       ]),
     ]);
 
-    this.timelineDockMount.appendChild(headRow);
+    tlBody.appendChild(headRow);
 
     if (!clip) {
-      this.timelineDockMount.appendChild(
+      tlBody.appendChild(
         el(
           'div',
           { className: 'vx-em-helper-hint' },
@@ -2732,15 +2867,19 @@ export class EntityMakerUI {
       frameActions,
     ]);
 
-    // ROW 3: AUTO-SAVING POSE CONTROLS FOR SELECTED PART ON ACTIVE FRAME
+    // ROW 3: UNLIMITED 6-AXIS POSE CONTROLS (Rot X/Y/Z + Move X/Y/Z — ZERO LIMITS!)
     const activeKf = clip.keyframes[this.activePoseIndex];
     const currentPartPose = activeKf?.parts[part.id] || { rot: [0, 0, 0], pos: [0, 0, 0] };
     const degX = Math.round((currentPartPose.rot[0] * 180) / Math.PI);
     const degY = Math.round((currentPartPose.rot[1] * 180) / Math.PI);
     const degZ = Math.round((currentPartPose.rot[2] * 180) / Math.PI);
-    const liftY = Number(currentPartPose.pos[1].toFixed(2));
+    const posX = Number(currentPartPose.pos[0].toFixed(2));
+    const posY = Number(currentPartPose.pos[1].toFixed(2));
+    const posZ = Number(currentPartPose.pos[2].toFixed(2));
 
-    const updatePartPoseAxis = (axis: 'rx' | 'ry' | 'rz' | 'py', value: number) => {
+    type SixAxisKey = 'rx' | 'ry' | 'rz' | 'px' | 'py' | 'pz';
+    const updatePartPoseAxis = (axis: SixAxisKey, value: number) => {
+      if (!Number.isFinite(value)) return;
       this.animPlaying = false;
       const cur = activeKf.parts[part.id] || { rot: [0, 0, 0], pos: [0, 0, 0] };
       const rot: [number, number, number] = [cur.rot[0], cur.rot[1], cur.rot[2]];
@@ -2748,30 +2887,67 @@ export class EntityMakerUI {
       if (axis === 'rx') rot[0] = (value * Math.PI) / 180;
       else if (axis === 'ry') rot[1] = (value * Math.PI) / 180;
       else if (axis === 'rz') rot[2] = (value * Math.PI) / 180;
-      else pos[1] = value;
+      else if (axis === 'px') pos[0] = value;
+      else if (axis === 'py') pos[1] = value;
+      else pos[2] = value;
 
       setFlipbookFramePartTransform(clip, this.activePoseIndex, part.id, { rot, pos });
       this.animFrame = activeKf.frame;
       this.applyCurrentPoses();
     };
 
-    const makeAngleSlider = (label: string, axis: 'rx' | 'ry' | 'rz', initialDeg: number) => {
-      const readout = el('span', { className: 'vx-em-mono-val' }, `${initialDeg}°`);
-      return el('label', { className: 'vx-em-pose-slider-item' }, [
-        el('span', {}, label),
-        el('input', {
-          type: 'range',
-          min: -135,
-          max: 135,
-          step: 3,
-          value: initialDeg,
-          onInput: (e: Event) => {
-            const v = Number((e.target as HTMLInputElement).value);
-            readout.textContent = `${v}°`;
-            updatePartPoseAxis(axis, v);
+    const makeUnlimitedAxisChip = (
+      label: string,
+      axis: SixAxisKey,
+      initialVal: number,
+      nudgeStep: number,
+      unit: '°' | 'm',
+      accentClass: string
+    ) => {
+      const inputEl = el('input', {
+        type: 'number',
+        step: unit === '°' ? 1 : 0.05,
+        className: 'vx-em-axis-input',
+        value: unit === '°' ? Math.round(initialVal) : Number(initialVal.toFixed(2)),
+        'aria-label': `${part.name} ${label}`,
+        onInput: (e: Event) => {
+          const v = Number((e.target as HTMLInputElement).value);
+          if (Number.isFinite(v)) updatePartPoseAxis(axis, v);
+        },
+      }) as HTMLInputElement;
+
+      const applyNudge = (delta: number) => {
+        const curNum = Number(inputEl.value) || 0;
+        const nextNum =
+          unit === '°' ? Math.round(curNum + delta) : Number((curNum + delta).toFixed(2));
+        inputEl.value = String(nextNum);
+        updatePartPoseAxis(axis, nextNum);
+      };
+
+      return el('div', { className: `vx-em-axis-chip ${accentClass}` }, [
+        el('span', { className: 'vx-em-axis-tag' }, label),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'vx-em-nudge-btn',
+            title: `Decrease ${label} by ${nudgeStep}${unit}`,
+            onClick: () => applyNudge(-nudgeStep),
           },
-        }),
-        readout,
+          '−'
+        ),
+        inputEl,
+        el('span', { className: 'vx-em-axis-unit' }, unit),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'vx-em-nudge-btn',
+            title: `Increase ${label} by ${nudgeStep}${unit}`,
+            onClick: () => applyNudge(nudgeStep),
+          },
+          '+'
+        ),
       ]);
     };
 
@@ -2781,10 +2957,10 @@ export class EntityMakerUI {
         {
           type: 'button',
           className: `vx-em-mini-btn ${this.poseDragMode === 'rotate' ? 'amber' : ''}`,
-          title: 'Drag any part in 3D to swing/rotate it in the direction you pull',
+          title: 'Drag any part in 3D to swing/rotate freely in any direction (no angle limits)',
           onClick: () => {
             this.poseDragMode = 'rotate';
-            this.setStatus('Drag Mode: Rotate — pull any limb up, down, left, or right in 3D.');
+            this.setStatus('Drag Mode: Rotate — pull any part freely in 3D (no angle limits).');
             this.renderTimelineDock();
           },
         },
@@ -2795,10 +2971,12 @@ export class EntityMakerUI {
         {
           type: 'button',
           className: `vx-em-mini-btn ${this.poseDragMode === 'move' ? 'amber' : ''}`,
-          title: 'Drag any part in 3D to move/slide its position directly',
+          title: 'Drag any part in 3D to slide X/Y freely; hold Shift+Drag for forward/back depth (no limits)',
           onClick: () => {
             this.poseDragMode = 'move';
-            this.setStatus('Drag Mode: Move — drag any part up, down, left, or right in 3D.');
+            this.setStatus(
+              'Drag Mode: Move — drag freely in 3D, or hold Shift+Drag for forward/back depth (no limits).'
+            );
             this.renderTimelineDock();
           },
         },
@@ -2806,50 +2984,51 @@ export class EntityMakerUI {
       ),
     ]);
 
-    const liftReadout = el('span', { className: 'vx-em-mono-val' }, `${liftY}m`);
-    const poseControlsRow = el('div', { className: 'vx-em-pose-controls' }, [
-      el('span', { className: 'vx-em-pose-part-label' }, `Posing "${part.name}"`),
-      dragModeToggle,
-      makeAngleSlider('Tilt X', 'rx', degX),
-      makeAngleSlider('Turn Y', 'ry', degY),
-      makeAngleSlider('Roll Z', 'rz', degZ),
-      el('label', { className: 'vx-em-pose-slider-item' }, [
-        el('span', {}, 'Lift Y'),
-        el('input', {
-          type: 'range',
-          min: -0.6,
-          max: 0.9,
-          step: 0.04,
-          value: liftY,
-          onInput: (e: Event) => {
-            const v = Number((e.target as HTMLInputElement).value);
-            liftReadout.textContent = `${v.toFixed(2)}m`;
-            updatePartPoseAxis('py', v);
-          },
-        }),
-        liftReadout,
-      ]),
-      el(
-        'button',
-        {
-          type: 'button',
-          className: 'vx-em-mini-btn',
-          onClick: () => {
-            setFlipbookFramePartTransform(clip, this.activePoseIndex, part.id, {
-              rot: [0, 0, 0],
-              pos: [0, 0, 0],
-            });
-            this.animFrame = activeKf.frame;
-            this.applyCurrentPoses();
-            this.renderTimelineDock();
-          },
-        },
-        'Reset Part'
-      ),
+    const axis6Row = el('div', { className: 'vx-em-axis6-grid' }, [
+      makeUnlimitedAxisChip('RX', 'rx', degX, 15, '°', 'rot-x'),
+      makeUnlimitedAxisChip('RY', 'ry', degY, 15, '°', 'rot-y'),
+      makeUnlimitedAxisChip('RZ', 'rz', degZ, 15, '°', 'rot-z'),
+      makeUnlimitedAxisChip('MX', 'px', posX, 0.1, 'm', 'pos-x'),
+      makeUnlimitedAxisChip('MY', 'py', posY, 0.1, 'm', 'pos-y'),
+      makeUnlimitedAxisChip('MZ', 'pz', posZ, 0.1, 'm', 'pos-z'),
     ]);
 
-    this.timelineDockMount.appendChild(filmstripRow);
-    this.timelineDockMount.appendChild(poseControlsRow);
+    const poseControlsRow = el('div', { className: 'vx-em-pose-controls' }, [
+      el('div', { className: 'vx-em-pose-head' }, [
+        el('div', { className: 'vx-em-bar-group' }, [
+          el('span', { className: 'vx-em-pose-part-label' }, `Posing "${part.name}"`),
+          dragModeToggle,
+          el(
+            'span',
+            { className: 'vx-em-axis-hint' },
+            this.poseDragMode === 'move'
+              ? 'Drag = X/Y · Shift+Drag = Depth · No Limits'
+              : 'Drag in 3D or nudge any of 6 axes · No Limits'
+          ),
+        ]),
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'vx-em-mini-btn',
+            onClick: () => {
+              setFlipbookFramePartTransform(clip, this.activePoseIndex, part.id, {
+                rot: [0, 0, 0],
+                pos: [0, 0, 0],
+              });
+              this.animFrame = activeKf.frame;
+              this.applyCurrentPoses();
+              this.renderTimelineDock();
+            },
+          },
+          'Reset Part'
+        ),
+      ]),
+      axis6Row,
+    ]);
+
+    tlBody.appendChild(filmstripRow);
+    tlBody.appendChild(poseControlsRow);
   }
 
   private renderModals(): void {

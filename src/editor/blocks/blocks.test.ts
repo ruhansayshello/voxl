@@ -7,9 +7,13 @@ import assert from 'node:assert/strict';
 import {
   BLOCK_DEFINITIONS,
   BlockWorkspaceGraph,
+  buildCollisionTargetOptions,
   createDefaultEntityWorkspaceGraph,
   createWorkspaceBlock,
   detachBlockFromParent,
+  doesCollisionTargetMatch,
+  formatCollisionTargetLabel,
+  TAG_DROPDOWN_OPTIONS,
 } from './BlockRegistry';
 import {
   applySnapCandidate,
@@ -41,6 +45,8 @@ function createMockHost(): VoxlBlockHost & {
   debris: number[];
   shaders: string[];
   banners: string[];
+  playedAnims: Array<{ clip: string; speed: number; loop: boolean }>;
+  animPlaying: boolean;
   vars: Record<string, number>;
   grounded: boolean;
 } {
@@ -52,6 +58,8 @@ function createMockHost(): VoxlBlockHost & {
     debris: [] as number[],
     shaders: [] as string[],
     banners: [] as string[],
+    playedAnims: [] as Array<{ clip: string; speed: number; loop: boolean }>,
+    animPlaying: false,
     vars: { score: 0, crystals: 0, energy: 100 } as Record<string, number>,
     grounded: true,
     applyUpwardImpulse(vy: number) {
@@ -69,6 +77,13 @@ function createMockHost(): VoxlBlockHost & {
     relocateTargetEntity() {},
     damageChassis(_amount: number) {},
     repairChassis(_amount: number) {},
+    playAnimation(clipName: string, speed: number, loop: boolean) {
+      this.playedAnims.push({ clip: clipName, speed, loop });
+      this.animPlaying = true;
+    },
+    stopAnimation() {
+      this.animPlaying = false;
+    },
     setShaderPreset(preset: 'potato' | 'lambert' | 'wireframe') {
       this.shaders.push(preset);
     },
@@ -77,6 +92,9 @@ function createMockHost(): VoxlBlockHost & {
     },
     isGrounded() {
       return this.grounded;
+    },
+    isAnimationPlaying() {
+      return this.animPlaying;
     },
     isKeyDown(key: string) {
       return key === 'SPACE';
@@ -254,3 +272,146 @@ test('SVG path generators output valid Scratch puzzle paths for all 5 block shap
   assert.ok(buildReporterPillSvgPath(90, 26).startsWith('M 13 0'));
   assert.ok(buildBooleanHexSvgPath(110, 26).startsWith('M 12 0'));
 });
+
+test('BlockCompiler compiles Play Animation, Stop Animation, and Is Animation Playing? Scratch blocks', () => {
+  const graph: BlockWorkspaceGraph = {
+    blocks: {},
+    variables: { score: 0 },
+    panX: 0,
+    panY: 0,
+    zoom: 1,
+  };
+
+  const hatE = createWorkspaceBlock('event_when_key_pressed', 20, 20, { KEY: 'E' }, 'h_e');
+  const playWave = createWorkspaceBlock(
+    'looks_play_animation',
+    0,
+    0,
+    { CLIP: 'Wave', SPEED: 1.5, MODE: 'once' },
+    's_play'
+  );
+  hatE.nextId = playWave.id;
+  playWave.parentId = hatE.id;
+
+  const hatF = createWorkspaceBlock('event_when_key_pressed', 300, 20, { KEY: 'F' }, 'h_f');
+  const ifAnim = createWorkspaceBlock('control_if', 0, 0, {}, 'c_if_anim');
+  const condAnim = createWorkspaceBlock('sensing_is_animating', 0, 0, {}, 'b_is_anim');
+  const stopAnim = createWorkspaceBlock('looks_stop_animation', 0, 0, {}, 's_stop');
+  hatF.nextId = ifAnim.id;
+  ifAnim.parentId = hatF.id;
+  ifAnim.inputs.CONDITION.blockId = condAnim.id;
+  condAnim.parentId = ifAnim.id;
+  ifAnim.substackId = stopAnim.id;
+  stopAnim.parentId = ifAnim.id;
+
+  for (const b of [hatE, playWave, hatF, ifAnim, condAnim, stopAnim]) {
+    graph.blocks[b.id] = b;
+  }
+
+  const program = compileWorkspaceToJIT(graph);
+  assert.ok(program.generatedJsSource.includes('ctx.playAnimation(String("Wave"), 1.5, false)'));
+  assert.ok(program.generatedJsSource.includes('if (ctx.isAnimationPlaying())'));
+  assert.ok(program.generatedJsSource.includes('ctx.stopAnimation()'));
+
+  const host = createMockHost();
+  assert.equal(host.isAnimationPlaying(), false);
+
+  (program.onKeyPressedHandlers.get('E') || [])[0].fn(host);
+  assert.equal(host.isAnimationPlaying(), true);
+  assert.deepEqual(host.playedAnims, [{ clip: 'Wave', speed: 1.5, loop: false }]);
+
+  (program.onKeyPressedHandlers.get('F') || [])[0].fn(host);
+  assert.equal(host.isAnimationPlaying(), false);
+});
+
+test('Collision dropdown builds dynamic scene entity options with zero hardcoded demo labels', () => {
+  const forbiddenDemoLabels = ['Crystal / Crate', 'Cliff Hazard', 'Launch Ramp', 'Player 4x4 Rig'];
+  for (const opt of TAG_DROPDOWN_OPTIONS) {
+    assert.equal(
+      forbiddenDemoLabels.includes(opt.label),
+      false,
+      `TAG_DROPDOWN_OPTIONS must not hardcode demo label "${opt.label}"`
+    );
+  }
+
+  const sceneEntities = [
+    { id: 'ent_car', name: 'My Turbo Car', tag: 'player' },
+    { id: 'ent_wall', name: 'Finish Gate', tag: 'prop' },
+    { id: 'ent_coin', name: 'Gold Coin', tag: 'collectible' },
+  ];
+
+  const opts = buildCollisionTargetOptions(sceneEntities, 'ent_car', 'entity:ent_wall');
+  assert.equal(opts[0].label, 'Finish Gate');
+  assert.equal(opts[0].value, 'entity:ent_wall');
+  assert.equal(opts[1].label, 'Gold Coin');
+  assert.equal(opts[1].value, 'entity:ent_coin');
+  assert.equal(
+    opts.some((o) => o.value === 'entity:ent_car'),
+    false,
+    'Active entity is excluded from its own collision dropdown unless selected'
+  );
+  assert.ok(opts.some((o) => o.value === 'any' && o.label === 'Any Entity'));
+  assert.equal(formatCollisionTargetLabel('entity:ent_wall', sceneEntities), 'Finish Gate');
+  assert.equal(formatCollisionTargetLabel('any', sceneEntities), 'Any Entity');
+  assert.equal(
+    formatCollisionTargetLabel('entity:deleted_99', sceneEntities),
+    'Missing Entity (deleted_99)'
+  );
+});
+
+test('doesCollisionTargetMatch and JIT compilation handle specific entities, wildcards, and tags', () => {
+  const gate = { id: 'ent_wall', tag: 'prop', name: 'Finish Gate' };
+  const rock = { id: 'ent_rock', tag: 'prop', name: 'Boulder' };
+  const coin = { id: 'ent_coin', tag: 'collectible', name: 'Gold Coin' };
+
+  // Specific entity target matches ONLY that exact entity, not another prop with the same tag
+  assert.equal(doesCollisionTargetMatch('entity:ent_wall', gate), true);
+  assert.equal(doesCollisionTargetMatch('entity:ent_wall', rock), false);
+
+  // Wildcard matches any entity
+  assert.equal(doesCollisionTargetMatch('any', gate), true);
+  assert.equal(doesCollisionTargetMatch('any', coin), true);
+
+  // Generic category tag remains backwards-compatible
+  assert.equal(doesCollisionTargetMatch('prop', gate), true);
+  assert.equal(doesCollisionTargetMatch('prop', rock), true);
+  assert.equal(doesCollisionTargetMatch('prop', coin), false);
+
+  // JIT compiler preserves entity:<id> key in onCollideTagHandlers and executes it
+  const graph: BlockWorkspaceGraph = {
+    blocks: {},
+    variables: { score: 0 },
+    panX: 0,
+    panY: 0,
+    zoom: 1,
+  };
+  const hat = createWorkspaceBlock(
+    'event_when_rig_collides',
+    20,
+    20,
+    { TAG: 'entity:ent_wall' },
+    'h_gate'
+  );
+  const act = createWorkspaceBlock('var_change', 0, 0, { VAR: 'score', VALUE: 250 }, 's_score');
+  hat.nextId = act.id;
+  act.parentId = hat.id;
+  graph.blocks[hat.id] = hat;
+  graph.blocks[act.id] = act;
+
+  const program = compileWorkspaceToJIT(graph);
+  const handlers = program.onCollideTagHandlers.get('entity:ent_wall') || [];
+  assert.equal(handlers.length, 1);
+
+  const host = createMockHost();
+  handlers[0].fn(host);
+  assert.equal(host.getVariable('score'), 250);
+
+  // Dynamic dropdown label resolver sizes socket width from live entity name
+  const layout = computeWorkspaceLayout(graph, (opcode, socketName, val) =>
+    opcode === 'event_when_rig_collides' && socketName === 'TAG'
+      ? formatCollisionTargetLabel(val, [gate])
+      : undefined
+  );
+  assert.ok(layout.metrics[hat.id].sockets.TAG.width >= 58);
+});
+

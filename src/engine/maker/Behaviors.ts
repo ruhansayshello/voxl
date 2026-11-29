@@ -7,7 +7,8 @@ export type BehaviorType =
   | 'hover'
   | 'health'
   | 'debrisOnDestroy'
-  | 'animationPlayer';
+  | 'animationPlayer'
+  | 'followCamera';
 
 export interface BehaviorInstance {
   type: BehaviorType;
@@ -20,7 +21,7 @@ export interface BehaviorInstance {
 export interface BehaviorCatalogEntry {
   type: BehaviorType;
   title: string;
-  category: 'Movement' | 'AI & Motion' | 'Combat & Physics' | 'Animation';
+  category: 'Movement' | 'AI & Motion' | 'Combat & Physics' | 'Animation' | 'Camera';
   summary: string;
   defaultParams: Record<string, number>;
   paramLabels: Record<string, { label: string; min: number; max: number; step: number; unit: string }>;
@@ -31,9 +32,10 @@ export const BEHAVIOR_CATALOG: Record<BehaviorType, BehaviorCatalogEntry> = {
     type: 'platformer',
     title: '4x4 Voxel Suspension',
     category: 'Movement',
-    summary: '4-wheel voxel terrain suspension with WASD drive/steer, Space jump impulse, and automatic step climbing.',
+    summary: 'Car-relative WASD controls (W/S drive forward & reverse along car heading, A/D steer left/right), Space jump, gravity, and solid wall collision stopping.',
     defaultParams: {
       moveSpeed: 9.5,
+      turnRate: 2.6,
       jumpImpulse: 13.0,
       gravity: 28.0,
       dampingRatio: 0.93,
@@ -41,23 +43,44 @@ export const BEHAVIOR_CATALOG: Record<BehaviorType, BehaviorCatalogEntry> = {
     },
     paramLabels: {
       moveSpeed: { label: 'Drive Speed', min: 2, max: 20, step: 0.5, unit: 'm/s' },
+      turnRate: { label: 'Steer Speed', min: 0.5, max: 6.0, step: 0.1, unit: 'rad/s' },
       voxelWeight: { label: 'Voxel Weight', min: 0.5, max: 10, step: 0.5, unit: 't' },
       dampingRatio: { label: 'Damping Ratio', min: 0.1, max: 2.0, step: 0.05, unit: '' },
-      jumpImpulse: { label: 'Suspension Impulse', min: 5, max: 24, step: 0.5, unit: 'm/s' },
+      jumpImpulse: { label: 'Jump Impulse', min: 5, max: 24, step: 0.5, unit: 'm/s' },
     },
   },
   topDown: {
     type: 'topDown',
     title: 'Swept AABB Character',
     category: 'Movement',
-    summary: 'Swept AABB collision resolver with configurable X/Y/Z axis constraints and ground surface snapping.',
+    summary: 'Object-relative ground movement (W/S forward & reverse along heading, A/D steer) with solid wall stopping and smooth wall sliding.',
     defaultParams: {
       moveSpeed: 10.5,
-      turnSmoothing: 12.0,
+      turnSmoothing: 2.8,
     },
     paramLabels: {
       moveSpeed: { label: 'Control Speed', min: 2, max: 24, step: 0.5, unit: 'm/s' },
-      turnSmoothing: { label: 'Turn Rate', min: 2, max: 25, step: 1, unit: 'rad/s' },
+      turnSmoothing: { label: 'Steer Speed', min: 0.5, max: 8.0, step: 0.2, unit: 'rad/s' },
+    },
+  },
+  followCamera: {
+    type: 'followCamera',
+    title: 'Follow Camera',
+    category: 'Camera',
+    summary: 'Locks the Play Mode camera onto this object with smooth damping, customizable distance, height, and optional auto-align behind entity.',
+    defaultParams: {
+      distance: 16,
+      height: 6,
+      smoothness: 7,
+      lookOffsetY: 1.5,
+      followFacing: 0,
+    },
+    paramLabels: {
+      distance: { label: 'Camera Distance', min: 4, max: 45, step: 1, unit: 'm' },
+      height: { label: 'Camera Height', min: 1, max: 24, step: 0.5, unit: 'm' },
+      smoothness: { label: 'Smoothness', min: 1, max: 20, step: 0.5, unit: '' },
+      lookOffsetY: { label: 'Target Height Offset', min: 0, max: 6, step: 0.25, unit: 'm' },
+      followFacing: { label: 'Follow Behind (0=Free 1=Behind)', min: 0, max: 1, step: 1, unit: '' },
     },
   },
   debrisOnDestroy: {
@@ -124,14 +147,14 @@ export const BEHAVIOR_CATALOG: Record<BehaviorType, BehaviorCatalogEntry> = {
     title: 'Animation Player',
     category: 'Animation',
     summary:
-      'Plays any named flipbook animation clip on this entity (Idle, Walk, Wave, Attack) without creating separate behaviors per clip.',
+      'Stores default animation clip & playback speed for this entity. Animations only play when called from Scratch Logic ("Play Animation" block) — never continuously.',
     defaultParams: {
       speed: 1.0,
       triggerMode: 0,
     },
     paramLabels: {
-      speed: { label: 'Playback Speed', min: 0.25, max: 3.0, step: 0.05, unit: 'x' },
-      triggerMode: { label: 'Play Mode (0=Loop 1=Move 2=Jump 3=E)', min: 0, max: 3, step: 1, unit: '' },
+      speed: { label: 'Default Speed', min: 0.25, max: 3.0, step: 0.05, unit: 'x' },
+      triggerMode: { label: 'Trigger Mode (Scratch Logic)', min: 0, max: 3, step: 1, unit: '' },
     },
   },
 };
@@ -158,7 +181,24 @@ export interface BehaviorEntityState {
   active: boolean;
   animTime: number;
   currentFrame: number;
+  /** True ONLY while an animation explicitly triggered from Scratch Logic is playing */
+  animPlaying?: boolean;
+  /** Active clip ID or empty string for default model frames when triggered by Scratch Logic */
+  activeAnimClipId?: string | null;
+  /** Whether the Scratch-triggered animation should loop until stopped */
+  animLoop?: boolean;
+  /** Speed multiplier for the active Scratch-triggered animation */
+  animSpeed?: number;
   behaviors: BehaviorInstance[];
+}
+
+export interface FollowCameraTargetState {
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  distance: number;
+  pitch: number;
+  yaw: number;
 }
 
 export function createBehaviorInstance(
@@ -177,6 +217,14 @@ export function createBehaviorInstance(
 }
 
 /**
+ * Returns true if voxel ID is solid for collision (excludes AIR=0 and translucent WATER=7;
+ * includes Invisible Barrier BLOCK.BARRIER=9 so invisible blocks remain 100% solid!).
+ */
+export function isSolidWorldVoxel(v: number): boolean {
+  return v > 0 && v !== 7;
+}
+
+/**
  * Samples the highest solid non-water voxel column surface at (wx, wz) in VoxelWorld.
  */
 export function sampleTerrainGroundHeight(world: VoxelWorld, wx: number, wz: number, maxSearchY = 30): number {
@@ -184,12 +232,230 @@ export function sampleTerrainGroundHeight(world: VoxelWorld, wx: number, wz: num
   const iz = Math.floor(wz);
   for (let y = Math.min(31, Math.floor(maxSearchY)); y >= 0; y--) {
     const v = world.getVoxel(ix, y, iz);
-    // Voxel ID 7 is translucent water; treat solid ground as v > 0 && v !== 7
-    if (v > 0 && v !== 7) {
+    if (isSolidWorldVoxel(v)) {
       return y + 1;
     }
   }
   return 1;
+}
+
+/**
+ * Checks if an entity AABB footprint centered at (cx, footY, cz) overlaps any solid voxel wall
+ * between footY + 0.08 and footY + bodyHeight.
+ */
+export function isEntityFootprintBlocked(
+  world: VoxelWorld,
+  cx: number,
+  footY: number,
+  cz: number,
+  halfRadius = 0.34,
+  bodyHeight = 1.65
+): boolean {
+  const minY = Math.max(0, Math.floor(footY + 0.08));
+  const maxY = Math.min(31, Math.floor(footY + bodyHeight));
+  const xs = [cx - halfRadius, cx + halfRadius];
+  const zs = [cz - halfRadius, cz + halfRadius];
+
+  for (let y = minY; y <= maxY; y++) {
+    for (let xi = 0; xi < 2; xi++) {
+      const ix = Math.floor(xs[xi]);
+      for (let zi = 0; zi < 2; zi++) {
+        const iz = Math.floor(zs[zi]);
+        if (isSolidWorldVoxel(world.getVoxel(ix, y, iz))) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Samples the highest solid floor surface AT OR BELOW the entity's feet across its footprint.
+ * Never looks upward above the feet so crashing into a wall NEVER teleports the entity onto the wall!
+ */
+export function sampleFloorBelowFeet(
+  world: VoxelWorld,
+  cx: number,
+  footY: number,
+  cz: number,
+  halfRadius = 0.34,
+  fallbackY = 0
+): number {
+  const maxCheckY = Math.min(31, Math.floor(footY - 0.01));
+  if (maxCheckY < 0) return fallbackY;
+
+  const samplePoints: Array<[number, number]> = [
+    [cx, cz],
+    [cx - halfRadius, cz - halfRadius],
+    [cx + halfRadius, cz - halfRadius],
+    [cx - halfRadius, cz + halfRadius],
+    [cx + halfRadius, cz + halfRadius],
+  ];
+
+  let highestSurface = fallbackY;
+  let foundSolid = false;
+
+  for (let p = 0; p < samplePoints.length; p++) {
+    const ix = Math.floor(samplePoints[p][0]);
+    const iz = Math.floor(samplePoints[p][1]);
+    for (let y = maxCheckY; y >= 0; y--) {
+      if (isSolidWorldVoxel(world.getVoxel(ix, y, iz))) {
+        const surf = y + 1;
+        if (!foundSolid || surf > highestSurface) {
+          highestSurface = surf;
+          foundSolid = true;
+        }
+        break;
+      }
+    }
+  }
+
+  return foundSolid ? highestSurface : fallbackY;
+}
+
+/**
+ * Resolves horizontal X and Z motion independently against solid voxel walls (including invisible barriers).
+ * Stops cleanly against walls and slides smoothly along diagonals — never teleports on top of walls!
+ */
+export function moveEntityWithWallCollision(
+  world: VoxelWorld,
+  entity: BehaviorEntityState,
+  deltaX: number,
+  deltaZ: number,
+  halfRadius = 0.34,
+  bodyHeight = 1.65
+): { hitX: boolean; hitZ: boolean } {
+  let hitX = false;
+  let hitZ = false;
+
+  const tryX = Math.max(1.4, Math.min(62.6, entity.position[0] + deltaX));
+  if (Math.abs(tryX - entity.position[0]) > 1e-6) {
+    if (!isEntityFootprintBlocked(world, tryX, entity.position[1], entity.position[2], halfRadius, bodyHeight)) {
+      entity.position[0] = tryX;
+    } else {
+      entity.velocity[0] = 0;
+      hitX = true;
+    }
+  }
+
+  const tryZ = Math.max(1.4, Math.min(62.6, entity.position[2] + deltaZ));
+  if (Math.abs(tryZ - entity.position[2]) > 1e-6) {
+    if (!isEntityFootprintBlocked(world, entity.position[0], entity.position[1], tryZ, halfRadius, bodyHeight)) {
+      entity.position[2] = tryZ;
+    } else {
+      entity.velocity[2] = 0;
+      hitZ = true;
+    }
+  }
+
+  return { hitX, hitZ };
+}
+
+/**
+ * Smoothly steps the Play Mode camera toward the first active entity with an enabled `followCamera`
+ * behavior (or falls back to tracking the `player` entity's target position if none has `followCamera`).
+ */
+export function computeFollowCameraStep(
+  entities: readonly BehaviorEntityState[],
+  cam: FollowCameraTargetState,
+  dt: number
+): { trackedEntityId: string | null; usedFollowBehavior: boolean } {
+  const safeDt = Math.max(0.001, Math.min(0.1, dt));
+
+  // 1. Prioritize any active entity with an enabled `followCamera` behavior
+  for (let i = 0; i < entities.length; i++) {
+    const ent = entities[i];
+    if (!ent.active) continue;
+    const fc = ent.behaviors.find((b) => b.enabled && b.type === 'followCamera');
+    if (!fc) continue;
+
+    const dist = Math.max(4, fc.params.distance ?? 16);
+    const height = Math.max(0.5, fc.params.height ?? 6);
+    const smooth = Math.max(1, fc.params.smoothness ?? 7);
+    const lookOffsetY = fc.params.lookOffsetY ?? 1.5;
+    const followFacing = (fc.params.followFacing ?? 0) >= 0.5;
+    const alpha = Math.min(1, safeDt * smooth);
+
+    cam.targetX += (ent.position[0] - cam.targetX) * alpha;
+    cam.targetY += (ent.position[1] + lookOffsetY - cam.targetY) * alpha;
+    cam.targetZ += (ent.position[2] - cam.targetZ) * alpha;
+
+    const desiredDist = Math.hypot(dist, height);
+    const desiredPitch = Math.max(0.14, Math.min(1.42, Math.atan2(height, dist)));
+    cam.distance += (desiredDist - cam.distance) * alpha;
+    cam.pitch += (desiredPitch - cam.pitch) * alpha;
+
+    if (followFacing) {
+      const desiredYaw = ent.rotationY + Math.PI;
+      let diff = (desiredYaw - cam.yaw) % (Math.PI * 2);
+      if (diff > Math.PI) diff -= Math.PI * 2;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      cam.yaw += diff * alpha;
+    }
+
+    return { trackedEntityId: ent.id, usedFollowBehavior: true };
+  }
+
+  // 2. Fallback: gently follow the player-tagged entity if no Follow Camera behavior is attached
+  const hero = entities.find((e) => e.active && e.tag === 'player');
+  if (hero) {
+    const alpha = Math.min(1, safeDt * 7);
+    cam.targetX += (hero.position[0] - cam.targetX) * alpha;
+    cam.targetY += (hero.position[1] + 1.5 - cam.targetY) * alpha;
+    cam.targetZ += (hero.position[2] - cam.targetZ) * alpha;
+    return { trackedEntityId: hero.id, usedFollowBehavior: false };
+  }
+
+  return { trackedEntityId: null, usedFollowBehavior: false };
+}
+
+export interface CarRelativeMotionResult {
+  rotationY: number;
+  vx: number;
+  vz: number;
+  forwardSpeed: number;
+}
+
+/**
+ * Computes car/object-relative steering and forward/reverse motion from WASD input:
+ * - W / Up (`moveZ < 0`) drives forward along `(sin(rotationY), cos(rotationY))`.
+ * - S / Down (`moveZ > 0`) reverses backward along `(-sin(rotationY), -cos(rotationY))` without flipping heading.
+ * - A / Left (`moveX < 0`) steers left (`+rotationY`); D / Right (`moveX > 0`) steers right (`-rotationY`).
+ *   Steering direction inverts while actively reversing so backing up feels natural like a real vehicle.
+ */
+export function computeCarRelativeMotion(
+  currentRotationY: number,
+  input: Pick<InputSnapshot, 'moveX' | 'moveZ'>,
+  moveSpeed: number,
+  turnRate: number,
+  dt: number,
+  reverseSpeedFactor = 0.8
+): CarRelativeMotionResult {
+  const throttle = Math.max(-1, Math.min(1, -input.moveZ)); // W (+1) / S (-1)
+  const steer = Math.max(-1, Math.min(1, input.moveX));     // D (+1) / A (-1)
+
+  let nextRotationY = currentRotationY;
+  if (Math.abs(steer) > 1e-4) {
+    const steerSign = throttle < -0.05 ? -1 : 1;
+    nextRotationY -= steer * steerSign * turnRate * dt;
+  }
+
+  if (nextRotationY > Math.PI || nextRotationY < -Math.PI) {
+    nextRotationY = Math.atan2(Math.sin(nextRotationY), Math.cos(nextRotationY));
+  }
+
+  const forwardX = Math.sin(nextRotationY);
+  const forwardZ = Math.cos(nextRotationY);
+  const effectiveSpeed = throttle < 0 ? moveSpeed * reverseSpeedFactor : moveSpeed;
+  const forwardSpeed = throttle * effectiveSpeed;
+
+  return {
+    rotationY: nextRotationY,
+    vx: forwardX * forwardSpeed,
+    vz: forwardZ * forwardSpeed,
+    forwardSpeed,
+  };
 }
 
 /**
@@ -204,6 +470,8 @@ export function stepEntityBehaviors(
 ): void {
   if (!entity.active) return;
 
+  const hasEnabledPlatformer = entity.behaviors.some((b) => b.enabled && b.type === 'platformer');
+
   for (let i = 0; i < entity.behaviors.length; i++) {
     const b = entity.behaviors[i];
     if (!b.enabled) continue;
@@ -211,29 +479,26 @@ export function stepEntityBehaviors(
     switch (b.type) {
       case 'platformer': {
         const speed = b.params.moveSpeed ?? 9.0;
+        const turnRate = b.params.turnRate ?? 2.6;
         const jumpImpulse = b.params.jumpImpulse ?? 12.5;
         const gravity = b.params.gravity ?? 28.0;
 
-        let dx = input.moveX;
-        let dz = input.moveZ;
-        const len = Math.hypot(dx, dz);
-        if (len > 1e-4) {
-          dx /= len;
-          dz /= len;
-          entity.rotationY = Math.atan2(dx, dz);
-        }
+        const motion = computeCarRelativeMotion(entity.rotationY, input, speed, turnRate, dt);
+        entity.rotationY = motion.rotationY;
+        entity.velocity[0] = motion.vx;
+        entity.velocity[2] = motion.vz;
 
-        entity.velocity[0] = dx * speed;
-        entity.velocity[2] = dz * speed;
-
-        const nextX = Math.max(2, Math.min(62, entity.position[0] + entity.velocity[0] * dt));
-        const nextZ = Math.max(2, Math.min(62, entity.position[2] + entity.velocity[2] * dt));
-
-        // Check terrain height at target XZ so character can climb 1-2 voxel steps smoothly
-        const targetGroundY = sampleTerrainGroundHeight(world, nextX, nextZ, entity.position[1] + 2.5);
-        if (targetGroundY <= entity.position[1] + 1.8) {
-          entity.position[0] = nextX;
-          entity.position[2] = nextZ;
+        // Horizontal movement with solid wall collision (sub-stepped for fast motion so walls never tunnel)
+        const stepDist = Math.hypot(entity.velocity[0] * dt, entity.velocity[2] * dt);
+        const subSteps = Math.max(1, Math.min(6, Math.ceil(stepDist / 0.25)));
+        const subDt = dt / subSteps;
+        for (let s = 0; s < subSteps; s++) {
+          moveEntityWithWallCollision(
+            world,
+            entity,
+            entity.velocity[0] * subDt,
+            entity.velocity[2] * subDt
+          );
         }
 
         // Apply vertical gravity + jump
@@ -242,33 +507,70 @@ export function stepEntityBehaviors(
           entity.grounded = false;
         }
 
+        const prevY = entity.position[1];
         entity.velocity[1] -= gravity * dt;
-        entity.position[1] += entity.velocity[1] * dt;
+        const nextY = prevY + entity.velocity[1] * dt;
 
-        const floorY = sampleTerrainGroundHeight(world, entity.position[0], entity.position[2], entity.position[1] + 2);
-        if (entity.position[1] <= floorY) {
-          entity.position[1] = floorY;
-          entity.velocity[1] = 0;
-          entity.grounded = true;
-        } else {
+        // Ceiling bump check when jumping upward into an overhang or invisible ceiling
+        if (entity.velocity[1] > 0) {
+          if (isEntityFootprintBlocked(world, entity.position[0], nextY, entity.position[2])) {
+            entity.velocity[1] = 0;
+          } else {
+            entity.position[1] = nextY;
+          }
           entity.grounded = false;
+        } else {
+          // Falling or walking: land strictly on floor AT OR BELOW previous foot height (never teleport up!)
+          const floorY = sampleFloorBelowFeet(
+            world,
+            entity.position[0],
+            prevY + 0.05,
+            entity.position[2],
+            0.34,
+            0
+          );
+          if (nextY <= floorY) {
+            entity.position[1] = floorY;
+            entity.velocity[1] = 0;
+            entity.grounded = true;
+          } else {
+            entity.position[1] = nextY;
+            entity.grounded = false;
+          }
         }
         break;
       }
 
       case 'topDown': {
+        // Avoid double-moving or overriding platformer jump physics if both are enabled on the same entity
+        if (hasEnabledPlatformer) break;
+
         const speed = b.params.moveSpeed ?? 10.5;
-        let dx = input.moveX;
-        let dz = input.moveZ;
-        const len = Math.hypot(dx, dz);
-        if (len > 1e-4) {
-          dx /= len;
-          dz /= len;
-          entity.rotationY = Math.atan2(dx, dz);
+        const rawTurn = b.params.turnRate ?? b.params.turnSmoothing ?? 2.8;
+        // Clamp legacy saved turnSmoothing values (previously 12.0) to a smooth car-relative turn rate
+        const turnRate = rawTurn > 8 ? 2.8 : Math.max(0.5, rawTurn);
+
+        const motion = computeCarRelativeMotion(entity.rotationY, input, speed, turnRate, dt);
+        entity.rotationY = motion.rotationY;
+        entity.velocity[0] = motion.vx;
+        entity.velocity[2] = motion.vz;
+
+        const stepDist = Math.hypot(motion.vx * dt, motion.vz * dt);
+        const subSteps = Math.max(1, Math.min(6, Math.ceil(stepDist / 0.25)));
+        const subDt = dt / subSteps;
+        for (let s = 0; s < subSteps; s++) {
+          moveEntityWithWallCollision(world, entity, motion.vx * subDt, motion.vz * subDt);
         }
-        entity.position[0] = Math.max(2, Math.min(62, entity.position[0] + dx * speed * dt));
-        entity.position[2] = Math.max(2, Math.min(62, entity.position[2] + dz * speed * dt));
-        const floorY = sampleTerrainGroundHeight(world, entity.position[0], entity.position[2], entity.position[1] + 4);
+
+        // Only settle onto floor at or below current feet (never teleport up onto walls!)
+        const floorY = sampleFloorBelowFeet(
+          world,
+          entity.position[0],
+          entity.position[1] + 0.05,
+          entity.position[2],
+          0.34,
+          0
+        );
         entity.position[1] = floorY;
         entity.grounded = true;
         break;
@@ -318,8 +620,10 @@ export function stepEntityBehaviors(
         break;
       }
 
+      case 'followCamera':
+      case 'animationPlayer':
       case 'debrisOnDestroy':
-        // Triggered on entity destroy/collect via ScratchBlocks or SceneRuntime
+        // Evaluated by the camera system, animation runtime, or collision/Scratch handlers
         break;
     }
   }

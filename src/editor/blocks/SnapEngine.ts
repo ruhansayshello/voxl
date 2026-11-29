@@ -109,11 +109,20 @@ function estimateTextWidth(text: string, fontSize = 12): number {
   return Math.ceil(text.length * (fontSize * 0.61));
 }
 
+export type DropdownLabelResolver = (
+  opcode: string,
+  socketName: string,
+  value: string
+) => string | undefined;
+
 /**
  * Pass 1: Bottom-up recursive measurement of block widths, token positions, and C-mouth heights.
  * Pass 2: Top-down propagation of exact `(worldX, worldY)` coordinates from each root block.
  */
-export function computeWorkspaceLayout(graph: BlockWorkspaceGraph): WorkspaceLayoutMap {
+export function computeWorkspaceLayout(
+  graph: BlockWorkspaceGraph,
+  resolveDropdownLabel?: DropdownLabelResolver
+): WorkspaceLayoutMap {
   const metrics: Record<string, BlockLayoutMetrics> = {};
   const measuring = new Set<string>();
 
@@ -185,9 +194,14 @@ export function computeWorkspaceLayout(graph: BlockWorkspaceGraph): WorkspaceLay
           sockW = 46;
           sockH = 22;
         } else if (sType === 'dropdown') {
+          const dynamicLabel = resolveDropdownLabel?.(
+            blk.opcode,
+            tok.socketName,
+            String(inpState.literal)
+          );
           const opt = tok.options?.find((o) => o.value === String(inpState.literal));
-          const displayLabel = opt ? opt.label : String(inpState.literal);
-          sockW = Math.max(58, estimateTextWidth(displayLabel, 11) + 28);
+          const displayLabel = dynamicLabel ?? (opt ? opt.label : String(inpState.literal));
+          sockW = Math.max(64, Math.min(240, estimateTextWidth(displayLabel, 11.5) + 36));
           sockH = 23;
         } else if (sType === 'string') {
           const strVal = String(inpState.literal || '');
