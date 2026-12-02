@@ -25,6 +25,7 @@ import {
   StorageLike,
   triggerEntityAnimation,
 } from './index';
+import { ScratchRuntimeEngine } from '../../editor/blocks/ScratchRuntimeEngine';
 
 function createMemoryStorage(): StorageLike {
   const map = new Map<string, string>();
@@ -413,4 +414,91 @@ describe('Follow Camera, Wall Collision Stopping, Invisible Blocks & Save/Load',
     assert.equal(hero.animPlaying, false);
     assert.equal(hero.currentFrame, 0);
   });
+
+  it('Follow Camera behavior converges monotonically without vibrating when running alongside ScratchRuntimeEngine.tick(dt) with variable frame delta times', () => {
+    const world = createDemoVoxelWorld();
+    const project = createDefaultGameProject(world);
+    const hero = project.entities[0];
+    hero.position = [40, 6, 20];
+    hero.rotationY = 0; // facing +Z, so desired behind-camera yaw is Math.PI
+    hero.behaviors.push(
+      createBehaviorInstance('followCamera', {
+        distance: 14,
+        height: 5,
+        smoothness: 8,
+      })
+    );
+
+    const cameraState = {
+      targetX: 32,
+      targetY: 13.5,
+      targetZ: 36.5,
+      distance: 32,
+      pitch: 0.42,
+      yaw: 0.68,
+      fov: 46,
+    };
+
+    const rtEngine = new ScratchRuntimeEngine({
+      getEntities: () => project.entities,
+      getCameraState: () => ({
+        x: cameraState.targetX,
+        y: cameraState.targetY,
+        z: cameraState.targetZ,
+        yaw: cameraState.yaw,
+        pitch: cameraState.pitch,
+        fov: cameraState.fov,
+        distance: cameraState.distance,
+      }),
+      applyCameraState: (cam) => {
+        cameraState.yaw = cam.yaw;
+        cameraState.pitch = cam.pitch;
+        cameraState.distance = cam.distance;
+        cameraState.fov = cam.fov;
+      },
+    });
+
+    const desiredDist = Math.hypot(14, 5);
+    const desiredPitch = Math.atan2(5, 14);
+    const desiredYaw = Math.PI;
+    const variableDts = [0.011, 0.024, 0.013, 0.021, 0.015, 0.018];
+
+    let prevDistGap = Math.abs(cameraState.distance - desiredDist);
+    let prevYawGap = Math.abs(desiredYaw - cameraState.yaw);
+
+    for (let f = 0; f < 60; f++) {
+      const dt = variableDts[f % variableDts.length];
+      // 1. ScratchRuntimeEngine tick runs first every frame (just like VoxlWorkbench.animate)
+      rtEngine.tick(dt);
+      // 2. Follow Camera behavior step runs next
+      const res = computeFollowCameraStep(project.entities, cameraState, dt, {
+        preferredEntityId: hero.id,
+        scratchFollowEntityId: rtEngine.camera.followEntityId,
+      });
+      assert.equal(res.trackedEntityId, hero.id);
+      assert.equal(res.usedFollowBehavior, true);
+
+      const curDistGap = Math.abs(cameraState.distance - desiredDist);
+      const curYawGap = Math.abs(desiredYaw - cameraState.yaw);
+
+      // Distance and yaw error must decrease monotonically on every single frame (zero vibration/rebound!)
+      assert.ok(
+        curDistGap <= prevDistGap + 1e-9,
+        `Frame ${f}: distance vibrated backward (${curDistGap} > ${prevDistGap})`
+      );
+      assert.ok(
+        curYawGap <= prevYawGap + 1e-9,
+        `Frame ${f}: yaw vibrated backward (${curYawGap} > ${prevYawGap})`
+      );
+      prevDistGap = curDistGap;
+      prevYawGap = curYawGap;
+    }
+
+    assert.ok(Math.abs(cameraState.distance - desiredDist) < 0.05);
+    assert.ok(Math.abs(cameraState.pitch - desiredPitch) < 0.02);
+    assert.ok(Math.abs(cameraState.yaw - desiredYaw) < 0.05);
+    assert.ok(Math.abs(cameraState.targetX - 40) < 0.05);
+    assert.ok(Math.abs(cameraState.targetZ - 20) < 0.05);
+  });
 });
+

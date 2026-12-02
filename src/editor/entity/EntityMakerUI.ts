@@ -221,7 +221,7 @@ export class EntityMakerUI {
   private readonly onionPoseBuffer = new EntityPoseBuffer(64);
 
   // Live Physics Sandbox State
-  private readonly sandbox = new EntitySandboxRuntime();
+  public readonly sandbox = new EntitySandboxRuntime();
   private visible = false;
   private behaviorModalOpen = false;
   private exportModalOpen = false;

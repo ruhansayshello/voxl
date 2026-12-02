@@ -1,8 +1,11 @@
 import './editor/theme/theme.css';
 import './index.css';
 import { mountVoxlWorkbench } from './app/VoxlWorkbench';
+import { installFoolproofHoverPanels } from './app/HoverPanelController';
 import { bootPlayableHashIfPresent } from './editor/exporter';
 import { mountThemeShowcase } from './editor/theme';
+
+installFoolproofHoverPanels();
 
 const root = document.getElementById('root');
 if (root) {

@@ -17,8 +17,23 @@
       rel="stylesheet"
     />
   </head>
-  <body data-state="viewport">
-    <div id="root"></div>
+  <body data-state="viewport" style="margin:0;background:#121417;color:#e5e7eb;font-family:system-ui,-apple-system,sans-serif;">
+    <div id="root">
+      <div id="voxl-boot-loader" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#121417;color:#e5e7eb;font-size:13px;">
+        <div style="font-weight:800;letter-spacing:0.12em;color:#f59e0b;font-size:14px;">VOXL STUDIO</div>
+        <div id="voxl-boot-status" style="color:#9ca3af;">Loading 3D workspace...</div>
+      </div>
+    </div>
+    <script>
+      window.addEventListener('error', function (e) {
+        var el = document.getElementById('voxl-boot-status');
+        if (el) el.textContent = 'Boot error: ' + (e.message || 'Unknown error');
+      });
+      window.addEventListener('unhandledrejection', function (e) {
+        var el = document.getElementById('voxl-boot-status');
+        if (el) el.textContent = 'Boot rejection: ' + (e.reason && e.reason.message ? e.reason.message : String(e.reason || 'Unknown'));
+      });
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

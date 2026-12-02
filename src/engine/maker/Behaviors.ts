@@ -73,7 +73,7 @@ export const BEHAVIOR_CATALOG: Record<BehaviorType, BehaviorCatalogEntry> = {
       height: 6,
       smoothness: 7,
       lookOffsetY: 1.5,
-      followFacing: 0,
+      followFacing: 1,
     },
     paramLabels: {
       distance: { label: 'Camera Distance', min: 4, max: 45, step: 1, unit: 'm' },
@@ -352,34 +352,63 @@ export function moveEntityWithWallCollision(
   return { hitX, hitZ };
 }
 
+export interface FollowCameraStepOptions {
+  preferredEntityId?: string | null;
+  scratchFollowEntityId?: string | null;
+  snap?: boolean;
+}
+
 /**
- * Smoothly steps the Play Mode camera toward the first active entity with an enabled `followCamera`
- * behavior (or falls back to tracking the `player` entity's target position if none has `followCamera`).
+ * Smoothly steps the Play Mode camera toward the active entity with an enabled `followCamera`
+ * behavior using frame-rate-independent exponential damping (`1 - exp(-smooth * dt)`), or falls
+ * back to tracking a Scratch-followed entity or the `player` entity's target position.
  */
 export function computeFollowCameraStep(
   entities: readonly BehaviorEntityState[],
   cam: FollowCameraTargetState,
-  dt: number
+  dt: number,
+  options?: FollowCameraStepOptions
 ): { trackedEntityId: string | null; usedFollowBehavior: boolean } {
-  const safeDt = Math.max(0.001, Math.min(0.1, dt));
+  const safeDt = Math.max(0.0001, Math.min(0.1, dt));
+  const snap = Boolean(options?.snap);
 
-  // 1. Prioritize any active entity with an enabled `followCamera` behavior
-  for (let i = 0; i < entities.length; i++) {
-    const ent = entities[i];
-    if (!ent.active) continue;
-    const fc = ent.behaviors.find((b) => b.enabled && b.type === 'followCamera');
-    if (!fc) continue;
+  // 1. Prioritize preferredEntityId if it has an enabled `followCamera` behavior, else first matching entity
+  let matchedEnt: BehaviorEntityState | null = null;
+  let matchedBehavior: BehaviorInstance | null = null;
 
-    const dist = Math.max(4, fc.params.distance ?? 16);
-    const height = Math.max(0.5, fc.params.height ?? 6);
-    const smooth = Math.max(1, fc.params.smoothness ?? 7);
-    const lookOffsetY = fc.params.lookOffsetY ?? 1.5;
-    const followFacing = (fc.params.followFacing ?? 0) >= 0.5;
-    const alpha = Math.min(1, safeDt * smooth);
+  if (options?.preferredEntityId) {
+    const pref = entities.find((e) => e.active && e.id === options.preferredEntityId);
+    const prefFc = pref?.behaviors.find((b) => b.enabled && b.type === 'followCamera');
+    if (pref && prefFc) {
+      matchedEnt = pref;
+      matchedBehavior = prefFc;
+    }
+  }
 
-    cam.targetX += (ent.position[0] - cam.targetX) * alpha;
-    cam.targetY += (ent.position[1] + lookOffsetY - cam.targetY) * alpha;
-    cam.targetZ += (ent.position[2] - cam.targetZ) * alpha;
+  if (!matchedEnt || !matchedBehavior) {
+    for (let i = 0; i < entities.length; i++) {
+      const ent = entities[i];
+      if (!ent.active) continue;
+      const fc = ent.behaviors.find((b) => b.enabled && b.type === 'followCamera');
+      if (fc) {
+        matchedEnt = ent;
+        matchedBehavior = fc;
+        break;
+      }
+    }
+  }
+
+  if (matchedEnt && matchedBehavior) {
+    const dist = Math.max(4, matchedBehavior.params.distance ?? 16);
+    const height = Math.max(0.5, matchedBehavior.params.height ?? 6);
+    const smooth = Math.max(1, matchedBehavior.params.smoothness ?? 7);
+    const lookOffsetY = matchedBehavior.params.lookOffsetY ?? 1.5;
+    const followFacing = (matchedBehavior.params.followFacing ?? 1) >= 0.5;
+    const alpha = snap ? 1 : 1 - Math.exp(-smooth * safeDt);
+
+    cam.targetX += (matchedEnt.position[0] - cam.targetX) * alpha;
+    cam.targetY += (matchedEnt.position[1] + lookOffsetY - cam.targetY) * alpha;
+    cam.targetZ += (matchedEnt.position[2] - cam.targetZ) * alpha;
 
     const desiredDist = Math.hypot(dist, height);
     const desiredPitch = Math.max(0.14, Math.min(1.42, Math.atan2(height, dist)));
@@ -387,20 +416,32 @@ export function computeFollowCameraStep(
     cam.pitch += (desiredPitch - cam.pitch) * alpha;
 
     if (followFacing) {
-      const desiredYaw = ent.rotationY + Math.PI;
+      const desiredYaw = matchedEnt.rotationY + Math.PI;
       let diff = (desiredYaw - cam.yaw) % (Math.PI * 2);
       if (diff > Math.PI) diff -= Math.PI * 2;
       if (diff < -Math.PI) diff += Math.PI * 2;
       cam.yaw += diff * alpha;
     }
 
-    return { trackedEntityId: ent.id, usedFollowBehavior: true };
+    return { trackedEntityId: matchedEnt.id, usedFollowBehavior: true };
   }
 
-  // 2. Fallback: gently follow the player-tagged entity if no Follow Camera behavior is attached
+  // 2. If a Scratch camera block (`cam_follow_object` / `veh_enter`) set followEntityId, track that entity
+  if (options?.scratchFollowEntityId) {
+    const scratchEnt = entities.find((e) => e.active && e.id === options.scratchFollowEntityId);
+    if (scratchEnt) {
+      const alpha = snap ? 1 : 1 - Math.exp(-8 * safeDt);
+      cam.targetX += (scratchEnt.position[0] - cam.targetX) * alpha;
+      cam.targetY += (scratchEnt.position[1] + 1.5 - cam.targetY) * alpha;
+      cam.targetZ += (scratchEnt.position[2] - cam.targetZ) * alpha;
+      return { trackedEntityId: scratchEnt.id, usedFollowBehavior: true };
+    }
+  }
+
+  // 3. Fallback: gently follow the player-tagged entity if no Follow Camera behavior is attached
   const hero = entities.find((e) => e.active && e.tag === 'player');
   if (hero) {
-    const alpha = Math.min(1, safeDt * 7);
+    const alpha = snap ? 1 : 1 - Math.exp(-7 * safeDt);
     cam.targetX += (hero.position[0] - cam.targetX) * alpha;
     cam.targetY += (hero.position[1] + 1.5 - cam.targetY) * alpha;
     cam.targetZ += (hero.position[2] - cam.targetZ) * alpha;

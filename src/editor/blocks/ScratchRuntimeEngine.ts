@@ -486,6 +486,7 @@ export class ScratchRuntimeEngine {
   private rngSeed = { value: 1337 };
   public elapsedTime = 0;
   public lastDt = 1 / 60;
+  public cameraDirty = false;
 
   // Real browser BroadcastChannel for P2P room sync
   private broadcastChannel: BroadcastChannel | null = null;
@@ -598,6 +599,24 @@ export class ScratchRuntimeEngine {
     this.programs.set(entityId, program);
   }
 
+  public syncCameraFromBridge(): void {
+    const live = this.bridge.getCameraState?.();
+    if (!live) return;
+    this.camera.x = live.x;
+    this.camera.y = live.y;
+    this.camera.z = live.z;
+    this.camera.yaw = live.yaw;
+    this.camera.pitch = live.pitch;
+    this.camera.fov = live.fov;
+    this.camera.distance = live.distance;
+  }
+
+  private syncCameraFromBridgeIfClean(): void {
+    if (!this.cameraDirty && !this.camera.smoothMove) {
+      this.syncCameraFromBridge();
+    }
+  }
+
   public resetPlaySession(): void {
     this.stopEpoch++;
     this.elapsedTime = 0;
@@ -618,6 +637,13 @@ export class ScratchRuntimeEngine {
     this.scene.victoryMessage = null;
     this.activeNotification = null;
     this.activeDialogue = null;
+    this.cameraDirty = false;
+    this.camera.smoothMove = null;
+    this.camera.followEntityId = null;
+    this.camera.lookAtEntityId = null;
+    this.camera.shakeRemaining = 0;
+    this.camera.shakeIntensity = 0;
+    this.syncCameraFromBridge();
     this.prevVarSnapshot = {};
     for (const [k, v] of Object.entries(this.variables)) {
       this.prevVarSnapshot[k] = JSON.stringify(v);
@@ -629,6 +655,12 @@ export class ScratchRuntimeEngine {
     this.activeWaits = [];
     this.foreverLoops = [];
     this.pendingEventWaiters.clear();
+    this.cameraDirty = false;
+    this.camera.smoothMove = null;
+    this.camera.followEntityId = null;
+    this.camera.lookAtEntityId = null;
+    this.camera.shakeRemaining = 0;
+    this.camera.shakeIntensity = 0;
   }
 
   public destroy(): void {
@@ -833,12 +865,14 @@ export class ScratchRuntimeEngine {
       this.parentPrevPositions.set(e.id, [e.position[0], e.position[1], e.position[2]]);
     }
 
-    // 6. Camera shake & smooth move
+    // 6. Camera shake & smooth move (only push camera state to bridge when explicitly mutated by a Scratch camera block!)
     if (this.camera.shakeRemaining > 0) {
       this.camera.shakeRemaining = Math.max(0, this.camera.shakeRemaining - dt);
       if (this.camera.shakeRemaining === 0) this.camera.shakeIntensity = 0;
     }
+    let hasSmoothMove = false;
     if (this.camera.smoothMove) {
+      hasSmoothMove = true;
       const sm = this.camera.smoothMove;
       sm.elapsed += dt;
       const t = Math.min(1, sm.elapsed / Math.max(0.001, sm.duration));
@@ -848,7 +882,10 @@ export class ScratchRuntimeEngine {
       this.camera.z = sm.start[2] + (sm.end[2] - sm.start[2]) * ease;
       if (t >= 1) this.camera.smoothMove = null;
     }
-    this.bridge.applyCameraState?.(this.camera);
+    if (this.cameraDirty || hasSmoothMove) {
+      this.bridge.applyCameraState?.(this.camera);
+      this.cameraDirty = false;
+    }
 
     // 7. Audio fades & finish events
     if (this.audio.fadeTargetVolume !== null) {
@@ -1798,34 +1835,46 @@ export class ScratchRuntimeEngine {
         break;
       }
       case 'cam_set_position':
+        this.syncCameraFromBridgeIfClean();
         this.camera.x = n('X', this.camera.x);
         this.camera.y = n('Y', this.camera.y);
         this.camera.z = n('Z', this.camera.z);
+        this.cameraDirty = true;
         break;
       case 'cam_set_rotation':
+        this.syncCameraFromBridgeIfClean();
         this.camera.yaw = n('YAW', this.camera.yaw);
         this.camera.pitch = n('PITCH', this.camera.pitch);
+        this.cameraDirty = true;
         break;
       case 'cam_set_fov':
+        this.syncCameraFromBridgeIfClean();
         this.camera.fov = Math.max(15, Math.min(130, n('FOV', 60)));
+        this.cameraDirty = true;
         break;
       case 'cam_zoom':
+        this.syncCameraFromBridgeIfClean();
         this.camera.distance = Math.max(2, Math.min(120, this.camera.distance + n('DELTA', -4)));
+        this.cameraDirty = true;
         break;
       case 'cam_shake':
         this.camera.shakeIntensity = Math.max(0, n('INTENSITY', 0.8));
         this.camera.shakeRemaining = Math.max(0.05, n('SEC', 0.4));
         break;
       case 'cam_smooth_move':
+        this.syncCameraFromBridgeIfClean();
         this.camera.smoothMove = {
           start: [this.camera.x, this.camera.y, this.camera.z],
           end: [n('X', this.camera.x), n('Y', this.camera.y), n('Z', this.camera.z)],
           elapsed: 0,
           duration: Math.max(0.05, n('SEC', 1.0)),
         };
+        this.cameraDirty = true;
         break;
       case 'cam_set_distance':
+        this.syncCameraFromBridgeIfClean();
         this.camera.distance = Math.max(2, Math.min(120, n('DIST', 14)));
+        this.cameraDirty = true;
         break;
       case 'cam_set_offset':
         this.camera.offset = [n('OX', 0), n('OY', 4), n('OZ', 0)];

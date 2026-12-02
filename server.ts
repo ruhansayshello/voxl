@@ -37,11 +37,82 @@ const MIME_TYPES: Record<string, string> = {
   '.wasm': 'application/wasm',
 };
 
+const NO_HMR_VITE_CLIENT = `
+const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+    sheetsMap.set(id, style);
+  } else {
+    style.textContent = content;
+  }
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    document.head.removeChild(style);
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    decline() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== '.' && url[0] !== '/') return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+export class ErrorOverlay extends HTMLElement {}
+`;
+
+function getLatestMtimeMs(targetPath: string): number {
+  if (!fs.existsSync(targetPath)) return 0;
+  const stat = fs.statSync(targetPath);
+  if (!stat.isDirectory()) return stat.mtimeMs;
+  let newest = stat.mtimeMs;
+  for (const entry of fs.readdirSync(targetPath, { withFileTypes: true })) {
+    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    const childNewest = getLatestMtimeMs(path.join(targetPath, entry.name));
+    if (childNewest > newest) newest = childNewest;
+  }
+  return newest;
+}
+
+function isDistFresh(rootDir: string, distIndexPath: string): boolean {
+  if (!fs.existsSync(distIndexPath)) return false;
+  try {
+    const distMtime = fs.statSync(distIndexPath).mtimeMs;
+    const htmlMtime = getLatestMtimeMs(path.join(rootDir, 'index.html'));
+    const srcMtime = getLatestMtimeMs(path.join(rootDir, 'src'));
+    return distMtime >= Math.max(htmlMtime, srcMtime);
+  } catch {
+    return false;
+  }
+}
+
 async function startServer() {
   const distPath = path.join(__dirname, 'dist');
   const distIndexPath = path.join(distPath, 'index.html');
   const useStaticDist =
-    process.env.NODE_ENV === 'production' && fs.existsSync(distIndexPath);
+    fs.existsSync(distIndexPath) &&
+    (process.env.NODE_ENV === 'production' || isDistFresh(__dirname, distIndexPath));
 
   let viteInstance: any = null;
   let viteReadyPromise: Promise<any> | null = null;
@@ -54,9 +125,10 @@ async function startServer() {
         server: {
           middlewareMode: true,
           hmr: false,
+          ws: false,
           watch: null,
         },
-        appType: 'spa',
+        appType: 'custom',
       });
       return viteInstance;
     })();
@@ -67,15 +139,30 @@ async function startServer() {
   }
 
   const server = http.createServer(async (req, res) => {
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
-    res.setHeader('Cross-Origin-Embedder-Policy', 'credentialless');
+    res.setHeader('Access-Control-Allow-Origin', '*');
 
     const rawUrl = req.url || '/';
     const pathname = rawUrl.split('?')[0];
 
     if (pathname === '/api/health') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ ok: true, engine: 'voxl', dependencies: 0 }));
+      res.end(
+        JSON.stringify({
+          ok: true,
+          engine: 'voxl',
+          dependencies: 0,
+          mode: useStaticDist ? 'dist' : 'vite',
+        })
+      );
+      return;
+    }
+
+    if (!useStaticDist && pathname === '/@vite/client') {
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'no-cache',
+      });
+      res.end(NO_HMR_VITE_CLIENT);
       return;
     }
 
@@ -84,10 +171,26 @@ async function startServer() {
         const vite = viteInstance || (await viteReadyPromise);
         vite.middlewares(req, res, async () => {
           try {
+            const hasFileExt =
+              pathname !== '/' &&
+              pathname !== '/index.html' &&
+              path.extname(pathname) !== '';
+            if (hasFileExt) {
+              res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+              res.end('Not Found');
+              return;
+            }
             const indexPath = path.join(__dirname, 'index.html');
             let template = fs.readFileSync(indexPath, 'utf-8');
             template = await vite.transformIndexHtml(rawUrl, template);
-            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+            template = template.replace(
+              /<script\s+type="module"\s+src="[^"]*\/@vite\/client"><\/script>\s*/g,
+              ''
+            );
+            res.writeHead(200, {
+              'Content-Type': 'text/html; charset=utf-8',
+              'Cache-Control': 'no-cache',
+            });
             res.end(template);
           } catch (e) {
             if (viteInstance) {
@@ -104,16 +207,32 @@ async function startServer() {
       return;
     }
 
-    // Static production handler using native node:fs
+    // Fast static bundle handler using native node:fs
     const safeRel = path.normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, '');
     let targetFile = path.join(distPath, safeRel === '/' ? 'index.html' : safeRel);
+    const hasFileExt =
+      pathname !== '/' && pathname !== '/index.html' && path.extname(pathname) !== '';
     if (!fs.existsSync(targetFile) || fs.statSync(targetFile).isDirectory()) {
+      if (hasFileExt) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Not Found');
+        return;
+      }
       targetFile = distIndexPath;
     }
 
     const ext = path.extname(targetFile).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    res.writeHead(200, { 'Content-Type': contentType });
+    const cacheControl =
+      targetFile === distIndexPath || ext === '.html' || ext === '.json'
+        ? 'no-cache'
+        : pathname.startsWith('/assets/')
+          ? 'public, max-age=31536000, immutable'
+          : 'no-cache';
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Cache-Control': cacheControl,
+    });
     fs.createReadStream(targetFile).pipe(res);
   });
 

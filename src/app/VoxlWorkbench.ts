@@ -4,6 +4,7 @@ import {
   AmbientLight,
   BatchableChunk,
   BEHAVIOR_CATALOG,
+  BehaviorInstance,
   BehaviorType,
   BlockExecutionEffects,
   BoxGeometry,
@@ -1227,6 +1228,27 @@ export function mountVoxlWorkbench(rootElement: HTMLElement): () => void {
     timelinePlaying.set(next);
     if (next) {
       resetProjectPlayState(gameProject, world);
+      // Immediately align camera target onto the followed entity at the start of Play Mode so frame 1 never lurches
+      const startCamProxy = {
+        targetX: cameraState.target.x,
+        targetY: cameraState.target.y,
+        targetZ: cameraState.target.z,
+        distance: cameraState.distance,
+        pitch: cameraState.pitch,
+        yaw: cameraState.yaw,
+      };
+      const initFollow = computeFollowCameraStep(gameProject.entities, startCamProxy, 1 / 60, {
+        preferredEntityId: selectedEntityId.get(),
+        snap: true,
+      });
+      if (initFollow.trackedEntityId) {
+        cameraState.target.set(startCamProxy.targetX, startCamProxy.targetY, startCamProxy.targetZ);
+        if (initFollow.usedFollowBehavior) {
+          cameraState.distance = startCamProxy.distance;
+          cameraState.pitch = startCamProxy.pitch;
+          cameraState.yaw = startCamProxy.yaw;
+        }
+      }
       if (scratchRuntime) {
         scratchRuntime.variables.score = gameProject.variables.score;
         scratchRuntime.variables.crystals = gameProject.variables.crystals;
@@ -2083,6 +2105,62 @@ export function mountVoxlWorkbench(rootElement: HTMLElement): () => void {
     switchWorkspaceTab('builder');
   };
 
+  const convertEntityAssetBehaviors = (sourceAsset?: VoxelEntityAsset): BehaviorInstance[] => {
+    const behaviors: BehaviorInstance[] = [];
+    if (!sourceAsset) return behaviors;
+    for (let i = 0; i < sourceAsset.behaviors.length; i++) {
+      const eb = sourceAsset.behaviors[i];
+      if (!eb.enabled) continue;
+      if (eb.type === 'character_controller') {
+        const b = createBehaviorInstance('platformer');
+        b.params.moveSpeed = Number(eb.params.moveSpeed ?? 8);
+        b.params.jumpImpulse = Number(eb.params.jumpImpulse ?? 11);
+        behaviors.push(b);
+      } else if (eb.type === 'wheel_suspension_4x4') {
+        const b = createBehaviorInstance('topDown');
+        b.params.moveSpeed = Number(eb.params.maxSpeed ?? 12);
+        behaviors.push(b);
+      } else if (eb.type === 'buoyancy_float') {
+        behaviors.push(createBehaviorInstance('hover'));
+      } else if (eb.type === 'destructible_split') {
+        behaviors.push(createBehaviorInstance('debrisOnDestroy'));
+      } else if (eb.type === 'animation_player') {
+        const b = createBehaviorInstance('animationPlayer');
+        b.clipId = String(eb.params.clipId || sourceAsset.animations[0]?.id || '');
+        b.params.speed = Number(eb.params.speed ?? 1.0);
+        const trig = String(eb.params.trigger || 'always');
+        b.params.triggerMode = trig === 'moving' ? 1 : trig === 'jump' ? 2 : trig === 'key_e' ? 3 : 0;
+        behaviors.push(b);
+      } else if (eb.type === 'follow_camera') {
+        const b = createBehaviorInstance('followCamera', {
+          distance: Number(eb.params.distance ?? 16),
+          height: Number(eb.params.height ?? 6),
+          smoothness: Number(eb.params.smoothness ?? 7),
+          followFacing: eb.params.followFacing === false ? 0 : 1,
+        });
+        behaviors.push(b);
+      }
+    }
+    return behaviors;
+  };
+
+  const mergeConvertedBehaviorsIntoEntity = (targetEnt: VoxlGameEntity, converted: BehaviorInstance[]) => {
+    for (let i = 0; i < converted.length; i++) {
+      const incoming = converted[i];
+      const existingIdx = targetEnt.behaviors.findIndex((b) => b.type === incoming.type);
+      if (existingIdx >= 0) {
+        targetEnt.behaviors[existingIdx] = {
+          ...targetEnt.behaviors[existingIdx],
+          enabled: true,
+          clipId: incoming.clipId ?? targetEnt.behaviors[existingIdx].clipId,
+          params: { ...targetEnt.behaviors[existingIdx].params, ...incoming.params },
+        };
+      } else {
+        targetEnt.behaviors.push(incoming);
+      }
+    }
+  };
+
   const spawnEntityFromModel = (modelId: string, customName?: string, sourceAsset?: VoxelEntityAsset) => {
     const mod = gameProject.models[modelId];
     if (!mod) return;
@@ -2097,42 +2175,7 @@ export function mountVoxlWorkbench(rootElement: HTMLElement): () => void {
       : 32;
     const groundY = findTerrainSurfaceY(world, spawnX, spawnZ, 0, 28);
 
-    const behaviors = [];
-    if (sourceAsset) {
-      for (let i = 0; i < sourceAsset.behaviors.length; i++) {
-        const eb = sourceAsset.behaviors[i];
-        if (!eb.enabled) continue;
-        if (eb.type === 'character_controller') {
-          const b = createBehaviorInstance('platformer');
-          b.params.moveSpeed = Number(eb.params.moveSpeed ?? 8);
-          b.params.jumpImpulse = Number(eb.params.jumpImpulse ?? 11);
-          behaviors.push(b);
-        } else if (eb.type === 'wheel_suspension_4x4') {
-          const b = createBehaviorInstance('topDown');
-          b.params.moveSpeed = Number(eb.params.maxSpeed ?? 12);
-          behaviors.push(b);
-        } else if (eb.type === 'buoyancy_float') {
-          behaviors.push(createBehaviorInstance('hover'));
-        } else if (eb.type === 'destructible_split') {
-          behaviors.push(createBehaviorInstance('debrisOnDestroy'));
-        } else if (eb.type === 'animation_player') {
-          const b = createBehaviorInstance('animationPlayer');
-          b.clipId = String(eb.params.clipId || sourceAsset.animations[0]?.id || '');
-          b.params.speed = Number(eb.params.speed ?? 1.0);
-          const trig = String(eb.params.trigger || 'always');
-          b.params.triggerMode = trig === 'moving' ? 1 : trig === 'jump' ? 2 : trig === 'key_e' ? 3 : 0;
-          behaviors.push(b);
-        } else if (eb.type === 'follow_camera') {
-          const b = createBehaviorInstance('followCamera', {
-            distance: Number(eb.params.distance ?? 16),
-            height: Number(eb.params.height ?? 6),
-            smoothness: Number(eb.params.smoothness ?? 7),
-            followFacing: eb.params.followFacing ? 1 : 0,
-          });
-          behaviors.push(b);
-        }
-      }
-    }
+    const behaviors = convertEntityAssetBehaviors(sourceAsset);
     if (behaviors.length === 0) {
       if (mod.clips && Object.keys(mod.clips).length > 0) {
         const animBeh = createBehaviorInstance('animationPlayer');
@@ -2557,6 +2600,8 @@ export function mountVoxlWorkbench(rootElement: HTMLElement): () => void {
       return;
     }
 
+    const convertedBehaviors = convertEntityAssetBehaviors(snapshot);
+
     if (action === 'apply_selected') {
       const targetEnt = getSelectedEntity();
       if (!targetEnt) {
@@ -2564,11 +2609,14 @@ export function mountVoxlWorkbench(rootElement: HTMLElement): () => void {
         return;
       }
       targetEnt.modelId = modelId;
+      mergeConvertedBehaviorsIntoEntity(targetEnt, convertedBehaviors);
+      logicRefreshTick.set(logicRefreshTick.get() + 1);
       // Refresh meshes immediately & switch to World so user sees the updated 3D model live!
       syncEntityMeshesAndHud();
       renderHierarchyTree();
       renderAssetLibrary();
       renderRightInspector();
+      renderBehaviorsFullWorkspace();
       renderBuilder3DOverlays();
       switchWorkspaceTab('scene');
       eventBannerSignal.set(`Applied "${snapshot.name}" onto "${targetEnt.name}" in World!`);
@@ -2576,9 +2624,17 @@ export function mountVoxlWorkbench(rootElement: HTMLElement): () => void {
     }
 
     // 'save': save to Asset Library & refresh any entities already using this modelId
+    for (let i = 0; i < gameProject.entities.length; i++) {
+      const ent = gameProject.entities[i];
+      if (ent.modelId === modelId) {
+        mergeConvertedBehaviorsIntoEntity(ent, convertedBehaviors);
+      }
+    }
+    logicRefreshTick.set(logicRefreshTick.get() + 1);
     syncEntityMeshesAndHud();
     renderAssetLibrary();
     renderRightInspector();
+    renderBehaviorsFullWorkspace();
     renderBuilder3DOverlays();
     eventBannerSignal.set(`Saved "${snapshot.name}" to Project Asset Library!`);
   };
@@ -7543,13 +7599,43 @@ export function mountVoxlWorkbench(rootElement: HTMLElement): () => void {
         pitch: cameraState.pitch,
         yaw: cameraState.yaw,
       };
-      const followRes = computeFollowCameraStep(gameProject.entities, camProxy, dt);
+      const followRes = computeFollowCameraStep(gameProject.entities, camProxy, dt, {
+        preferredEntityId: selectedEntityId.get(),
+        scratchFollowEntityId: rtEngine.camera.followEntityId,
+      });
       if (followRes.trackedEntityId) {
         cameraState.target.set(camProxy.targetX, camProxy.targetY, camProxy.targetZ);
         if (followRes.usedFollowBehavior && !cameraState.isDragging) {
           cameraState.distance = camProxy.distance;
           cameraState.pitch = camProxy.pitch;
           cameraState.yaw = camProxy.yaw;
+        }
+      }
+      // Keep ScratchRuntimeEngine camera synced with live camera so it never holds stale angles
+      rtEngine.camera.yaw = cameraState.yaw;
+      rtEngine.camera.pitch = cameraState.pitch;
+      rtEngine.camera.distance = cameraState.distance;
+    } else if (workspaceMode.get() === 'builder' && entityMakerUI && entityMakerUI.isSandboxActive()) {
+      const sb = entityMakerUI.sandbox;
+      const fcBeh = entityMakerUI.entity.behaviors.find((b) => b.enabled && b.type === 'follow_camera');
+      const smooth = Math.max(1, Number(fcBeh?.params.smoothness ?? 8));
+      const alpha = 1 - Math.exp(-smooth * Math.max(0.001, Math.min(0.1, dt)));
+      cameraState.target.x += (sb.pos[0] - cameraState.target.x) * alpha;
+      cameraState.target.y += (sb.pos[1] + 0.95 - cameraState.target.y) * alpha;
+      cameraState.target.z += (sb.pos[2] - cameraState.target.z) * alpha;
+      if (fcBeh && !cameraState.isDragging) {
+        const dist = Math.max(3, Number(fcBeh.params.distance ?? 7.4));
+        const height = Math.max(0.5, Number(fcBeh.params.height ?? 3.0));
+        const desiredDist = Math.min(18, Math.hypot(dist * 0.45, height * 0.45));
+        const desiredPitch = Math.max(0.14, Math.min(1.35, Math.atan2(height, dist)));
+        cameraState.distance += (desiredDist - cameraState.distance) * alpha;
+        cameraState.pitch += (desiredPitch - cameraState.pitch) * alpha;
+        if (fcBeh.params.followFacing !== false) {
+          const desiredYaw = sb.yaw + Math.PI;
+          let diff = (desiredYaw - cameraState.yaw) % (Math.PI * 2);
+          if (diff > Math.PI) diff -= Math.PI * 2;
+          if (diff < -Math.PI) diff += Math.PI * 2;
+          cameraState.yaw += diff * alpha;
         }
       }
     }

@@ -31,21 +31,17 @@ export default defineConfig(() => {
       strictPort: true,
       allowedHosts: true as const,
       cors: true,
-      headers: {
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'credentialless',
-      },
-      hmr: process.env.DISABLE_HMR === 'true' ? false : { clientPort: 443 },
+      hmr: process.env.DISABLE_HMR === 'true' ? (false as const) : { clientPort: 443 },
+      ws: process.env.DISABLE_HMR === 'true' ? (false as const) : undefined,
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+      warmup: {
+        clientFiles: ['./src/main.ts', './src/app/VoxlWorkbench.ts', './src/index.css'],
+      },
     },
     preview: {
       host: '0.0.0.0',
       port: 3000,
       allowedHosts: true as const,
-      headers: {
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'credentialless',
-      },
     },
   };
 });

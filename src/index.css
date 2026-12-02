@@ -261,7 +261,7 @@ body,
   transition: width 190ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 190ms ease;
 }
 
-.voxl-left-dock:hover,
+.voxl-left-dock.vx-panel-open,
 .voxl-left-dock.pinned {
   width: 248px;
   box-shadow: 8px 0 24px rgba(0, 0, 0, 0.38);
@@ -278,7 +278,7 @@ body,
   flex-shrink: 0;
 }
 
-.voxl-left-dock:hover .voxl-dock-minimal-rail,
+.voxl-left-dock.vx-panel-open .voxl-dock-minimal-rail,
 .voxl-left-dock.pinned .voxl-dock-minimal-rail {
   display: none;
 }
@@ -315,7 +315,7 @@ body,
   overflow: hidden;
 }
 
-.voxl-left-dock:hover .voxl-left-expanded,
+.voxl-left-dock.vx-panel-open .voxl-left-expanded,
 .voxl-left-dock.pinned .voxl-left-expanded {
   display: flex;
 }
@@ -662,7 +662,7 @@ body,
   transition: height 190ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 190ms ease;
 }
 
-.voxl-bottom-dock:hover,
+.voxl-bottom-dock.vx-panel-open,
 .voxl-bottom-dock.pinned {
   height: 226px;
   box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.38);
@@ -930,13 +930,13 @@ body,
   transition: width 190ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 190ms ease;
 }
 
-.voxl-right-dock:hover,
+.voxl-right-dock.vx-panel-open,
 .voxl-right-dock.pinned {
   width: 312px;
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.38);
 }
 
-.voxl-right-dock:hover .voxl-dock-minimal-rail,
+.voxl-right-dock.vx-panel-open .voxl-dock-minimal-rail,
 .voxl-right-dock.pinned .voxl-dock-minimal-rail {
   display: none;
 }
@@ -949,7 +949,7 @@ body,
   overflow-y: auto;
 }
 
-.voxl-right-dock:hover .voxl-right-expanded,
+.voxl-right-dock.vx-panel-open .voxl-right-expanded,
 .voxl-right-dock.pinned .voxl-right-expanded {
   display: flex;
 }
@@ -2382,7 +2382,7 @@ body,
   position: relative;
   overflow: hidden;
   background-color: #121417;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1.2px, transparent 1.2px);
   background-size: 22px 22px;
   touch-action: none;
   cursor: grab;
@@ -2829,7 +2829,7 @@ body,
   transition: width 160ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 160ms ease;
 }
 
-.vx-tm-left-strip:hover,
+.vx-tm-left-strip.vx-panel-open,
 .vx-tm-left-strip.pinned {
   width: 254px;
   border-color: rgba(245, 158, 11, 0.45);
@@ -2890,9 +2890,9 @@ body,
   border-color: #fbbf24;
 }
 
-.vx-tm-left-strip:hover .vx-tm-strip-title,
+.vx-tm-left-strip.vx-panel-open .vx-tm-strip-title,
 .vx-tm-left-strip.pinned .vx-tm-strip-title,
-.vx-tm-left-strip:hover .vx-tm-pin-btn,
+.vx-tm-left-strip.vx-panel-open .vx-tm-pin-btn,
 .vx-tm-left-strip.pinned .vx-tm-pin-btn {
   opacity: 1;
 }
@@ -2948,7 +2948,7 @@ body,
   transition: opacity 120ms ease;
 }
 
-.vx-tm-left-strip:hover .vx-tm-tool-meta,
+.vx-tm-left-strip.vx-panel-open .vx-tm-tool-meta,
 .vx-tm-left-strip.pinned .vx-tm-tool-meta {
   opacity: 1;
 }
@@ -2988,7 +2988,7 @@ body,
   transition: opacity 120ms ease;
 }
 
-.vx-tm-left-strip:hover .vx-tm-strip-footer,
+.vx-tm-left-strip.vx-panel-open .vx-tm-strip-footer,
 .vx-tm-left-strip.pinned .vx-tm-strip-footer {
   opacity: 1;
   pointer-events: auto;
@@ -7176,9 +7176,10 @@ body,
   overflow: hidden;
 }
 
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-canvas-area {
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-canvas-viewport {
   flex: 1 1 auto;
   min-width: 0;
+  height: 100%;
   margin-left: 56px;
   margin-right: 44px;
 }
@@ -7191,32 +7192,42 @@ body,
   z-index: 38;
   width: 56px;
   grid-template-columns: 56px 0fr;
-  transition: width 180ms ease, box-shadow 180ms ease;
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
 }
 
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:hover,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette.pinned,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:focus-within {
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette.vx-panel-open,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette.pinned {
   width: 388px;
   grid-template-columns: 138px 1fr;
   box-shadow: 12px 0 36px rgba(0, 0, 0, 0.58);
 }
 
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(:hover):not(.pinned):not(:focus-within) .vx-bws-flyout {
+.vx-bws-body.vx-bws-body-hoverable.vx-bws-dragging-active .vx-bws-palette:not(.pinned) {
+  width: 56px;
+  grid-template-columns: 56px 0fr;
+  box-shadow: none;
+}
+
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(.vx-panel-open):not(.pinned) .vx-bws-flyout,
+.vx-bws-body.vx-bws-body-hoverable.vx-bws-dragging-active .vx-bws-palette:not(.pinned) .vx-bws-flyout {
   opacity: 0;
   pointer-events: none;
   overflow: hidden;
 }
 
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(:hover):not(.pinned):not(:focus-within) .vx-bws-cat-btn {
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(.vx-panel-open):not(.pinned) .vx-bws-cat-btn,
+.vx-bws-body.vx-bws-body-hoverable.vx-bws-dragging-active .vx-bws-palette:not(.pinned) .vx-bws-cat-btn {
   justify-content: center;
   gap: 0.22rem;
   padding: 0.44rem 0.2rem;
 }
 
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(:hover):not(.pinned):not(:focus-within) .vx-bws-cat-label,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(:hover):not(.pinned):not(:focus-within) .vx-bws-cat-count,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(:hover):not(.pinned):not(:focus-within) .vx-bws-add-ext-label {
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(.vx-panel-open):not(.pinned) .vx-bws-cat-label,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(.vx-panel-open):not(.pinned) .vx-bws-cat-count,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:not(.vx-panel-open):not(.pinned) .vx-bws-add-ext-label,
+.vx-bws-body.vx-bws-body-hoverable.vx-bws-dragging-active .vx-bws-palette:not(.pinned) .vx-bws-cat-label,
+.vx-bws-body.vx-bws-body-hoverable.vx-bws-dragging-active .vx-bws-palette:not(.pinned) .vx-bws-cat-count,
+.vx-bws-body.vx-bws-body-hoverable.vx-bws-dragging-active .vx-bws-palette:not(.pinned) .vx-bws-add-ext-label {
   display: none;
 }
 
@@ -7227,9 +7238,8 @@ body,
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:hover .vx-bws-cat-short,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette.pinned .vx-bws-cat-short,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette:focus-within .vx-bws-cat-short {
+.vx-bws-body.vx-bws-body-hoverable:not(.vx-bws-dragging-active) .vx-bws-palette.vx-panel-open .vx-bws-cat-short,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-palette.pinned .vx-bws-cat-short {
   display: none;
 }
 
@@ -7278,12 +7288,11 @@ body,
   width: 44px;
   padding: 0;
   overflow: hidden;
-  transition: width 180ms ease, box-shadow 180ms ease;
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
 }
 
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:hover,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.pinned,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:focus-within {
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.vx-panel-open,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.pinned {
   width: 328px;
   box-shadow: -12px 0 36px rgba(0, 0, 0, 0.58);
 }
@@ -7333,15 +7342,13 @@ body,
   box-sizing: border-box;
 }
 
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:hover .vx-bws-insp-rail,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.pinned .vx-bws-insp-rail,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:focus-within .vx-bws-insp-rail {
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.vx-panel-open .vx-bws-insp-rail,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.pinned .vx-bws-insp-rail {
   display: none;
 }
 
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:hover .vx-bws-insp-expanded,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.pinned .vx-bws-insp-expanded,
-.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector:focus-within .vx-bws-insp-expanded {
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.vx-panel-open .vx-bws-insp-expanded,
+.vx-bws-body.vx-bws-body-hoverable .vx-bws-inspector.pinned .vx-bws-insp-expanded {
   display: flex;
 }
 
@@ -7505,12 +7512,11 @@ body,
 /* 2. TERRAIN MAKER: Hover-to-Expand Right Inspector Drawer */
 .vx-tm-right-drawer {
   width: 44px;
-  transition: width 180ms ease, box-shadow 180ms ease;
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
 }
 
-.vx-tm-right-drawer:hover,
-.vx-tm-right-drawer.pinned,
-.vx-tm-right-drawer:focus-within {
+.vx-tm-right-drawer.vx-panel-open,
+.vx-tm-right-drawer.pinned {
   width: 326px;
   box-shadow: -12px 0 36px rgba(0, 0, 0, 0.65);
 }
@@ -7563,15 +7569,13 @@ body,
   min-height: 0;
 }
 
-.vx-tm-right-drawer:hover .vx-tm-right-rail,
-.vx-tm-right-drawer.pinned .vx-tm-right-rail,
-.vx-tm-right-drawer:focus-within .vx-tm-right-rail {
+.vx-tm-right-drawer.vx-panel-open .vx-tm-right-rail,
+.vx-tm-right-drawer.pinned .vx-tm-right-rail {
   display: none;
 }
 
-.vx-tm-right-drawer:hover .vx-tm-drawer-expanded,
-.vx-tm-right-drawer.pinned .vx-tm-drawer-expanded,
-.vx-tm-right-drawer:focus-within .vx-tm-drawer-expanded {
+.vx-tm-right-drawer.vx-panel-open .vx-tm-drawer-expanded,
+.vx-tm-right-drawer.pinned .vx-tm-drawer-expanded {
   display: flex;
 }
 
@@ -7593,26 +7597,26 @@ body,
 .vx-em-left-panel {
   width: 44px;
   padding: 0;
+  z-index: 45;
   overflow: hidden;
-  transition: width 180ms ease, box-shadow 180ms ease;
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
 }
 
-.vx-em-left-panel:hover,
-.vx-em-left-panel.pinned,
-.vx-em-left-panel:focus-within {
+.vx-em-left-panel.vx-panel-open,
+.vx-em-left-panel.pinned {
   width: 256px;
   box-shadow: 12px 0 36px rgba(0, 0, 0, 0.6);
 }
 
 .vx-em-right-panel {
   width: 44px;
+  z-index: 45;
   overflow: hidden;
-  transition: width 180ms ease, box-shadow 180ms ease;
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
 }
 
-.vx-em-right-panel:hover,
-.vx-em-right-panel.pinned,
-.vx-em-right-panel:focus-within {
+.vx-em-right-panel.vx-panel-open,
+.vx-em-right-panel.pinned {
   width: 318px;
   box-shadow: -12px 0 36px rgba(0, 0, 0, 0.62);
 }
@@ -7627,6 +7631,7 @@ body,
   padding: 0.55rem 0.25rem;
   background-color: #121417;
   box-sizing: border-box;
+  flex-shrink: 0;
 }
 
 .vx-em-rail-chip {
@@ -7663,27 +7668,31 @@ body,
   flex-direction: column;
   gap: 0.45rem;
   padding: 0.6rem;
-  width: 100%;
   height: 100%;
   overflow-y: auto;
   box-sizing: border-box;
+  flex-shrink: 0;
 }
 
-.vx-em-left-panel:hover .vx-em-panel-rail,
+.vx-em-left-panel .vx-em-panel-expanded {
+  width: 256px;
+}
+
+.vx-em-right-panel .vx-em-panel-expanded {
+  width: 318px;
+}
+
+.vx-em-left-panel.vx-panel-open .vx-em-panel-rail,
 .vx-em-left-panel.pinned .vx-em-panel-rail,
-.vx-em-left-panel:focus-within .vx-em-panel-rail,
-.vx-em-right-panel:hover .vx-em-panel-rail,
-.vx-em-right-panel.pinned .vx-em-panel-rail,
-.vx-em-right-panel:focus-within .vx-em-panel-rail {
+.vx-em-right-panel.vx-panel-open .vx-em-panel-rail,
+.vx-em-right-panel.pinned .vx-em-panel-rail {
   display: none;
 }
 
-.vx-em-left-panel:hover .vx-em-panel-expanded,
+.vx-em-left-panel.vx-panel-open .vx-em-panel-expanded,
 .vx-em-left-panel.pinned .vx-em-panel-expanded,
-.vx-em-left-panel:focus-within .vx-em-panel-expanded,
-.vx-em-right-panel:hover .vx-em-panel-expanded,
-.vx-em-right-panel.pinned .vx-em-panel-expanded,
-.vx-em-right-panel:focus-within .vx-em-panel-expanded {
+.vx-em-right-panel.vx-panel-open .vx-em-panel-expanded,
+.vx-em-right-panel.pinned .vx-em-panel-expanded {
   display: flex;
 }
 
@@ -7700,6 +7709,7 @@ body,
 .vx-em-timeline-dock {
   left: calc(0.75rem + 56px);
   right: calc(0.75rem + 56px);
+  z-index: 32;
   padding: 0.36rem 0.65rem;
   transition: box-shadow 180ms ease;
 }
@@ -7719,9 +7729,8 @@ body,
   border-top: 1px solid #2a2f3a;
 }
 
-.vx-em-timeline-dock:hover .vx-em-tl-expanded,
-.vx-em-timeline-dock.pinned .vx-em-tl-expanded,
-.vx-em-timeline-dock:focus-within .vx-em-tl-expanded {
+.vx-em-timeline-dock.vx-panel-open .vx-em-tl-expanded,
+.vx-em-timeline-dock.pinned .vx-em-tl-expanded {
   display: flex;
 }
 
@@ -7744,7 +7753,7 @@ body,
   bottom: 0;
   z-index: 34;
   width: 44px;
-  transition: width 180ms ease, box-shadow 180ms ease;
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
 }
 
 .voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.left {
@@ -7755,9 +7764,8 @@ body,
   right: 0;
 }
 
-.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:hover,
-.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.pinned,
-.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:focus-within {
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.vx-panel-open,
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.pinned {
   width: 318px;
   box-shadow: 0 0 36px rgba(0, 0, 0, 0.62);
 }
@@ -7768,17 +7776,16 @@ body,
   width: 318px;
   height: 100%;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
-.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:hover .voxl-dock-minimal-rail,
-.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.pinned .voxl-dock-minimal-rail,
-.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:focus-within .voxl-dock-minimal-rail {
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.vx-panel-open .voxl-dock-minimal-rail,
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.pinned .voxl-dock-minimal-rail {
   display: none;
 }
 
-.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:hover .voxl-fs-col-expanded,
-.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.pinned .voxl-fs-col-expanded,
-.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column:focus-within .voxl-fs-col-expanded {
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.vx-panel-open .voxl-fs-col-expanded,
+.voxl-fullscreen-workspace.voxl-fs-workspace-hoverable .voxl-fs-column.pinned .voxl-fs-col-expanded {
   display: flex;
 }
 

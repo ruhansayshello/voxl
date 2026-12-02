@@ -158,7 +158,7 @@ export const ENTITY_BEHAVIOR_CATALOG: Record<EntityBehaviorTypeId, BehaviorCatal
       { key: 'distance', label: 'Camera Distance', kind: 'number', min: 4, max: 45, step: 1, unit: 'm', defaultValue: 16 },
       { key: 'height', label: 'Camera Height', kind: 'number', min: 1, max: 24, step: 0.5, unit: 'm', defaultValue: 6 },
       { key: 'smoothness', label: 'Smoothness', kind: 'number', min: 1, max: 20, step: 0.5, unit: '', defaultValue: 7 },
-      { key: 'followFacing', label: 'Stay Behind Object', kind: 'boolean', defaultValue: false },
+      { key: 'followFacing', label: 'Stay Behind Object', kind: 'boolean', defaultValue: true },
     ],
   },
 };

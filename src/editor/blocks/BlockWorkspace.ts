@@ -310,6 +310,7 @@ interface ActivePointerDragState {
   startBlockWorldY: number;
   currentWorldX: number;
   currentWorldY: number;
+  movedDistancePx: number;
   candidate: SnapCandidate | null;
   overTrash: boolean;
   spawnedFromFlyout: boolean;
@@ -354,9 +355,12 @@ export class BlockWorkspace {
   private viewportEl: HTMLElement | null = null;
   private transformStageEl: HTMLElement | null = null;
   private paletteZoneEl: HTMLElement | null = null;
+  private inspectorZoneEl: HTMLElement | null = null;
+  private bodyZoneEl: HTMLElement | null = null;
   private trashBannerEl: HTMLElement | null = null;
   private ghostLayerEl: SVGSVGElement | null = null;
   private blockDomMap = new Map<string, HTMLElement>();
+  private windowDragCleanup: (() => void) | null = null;
 
   // Pointer Drag & Pan state
   private activeDrag: ActivePointerDragState | null = null;
@@ -583,8 +587,8 @@ export class BlockWorkspace {
         this.pushHistorySnapshot(`Add ${opcode}`);
 
         const worldPt = this.clientToWorkspaceCoords(e.clientX, e.clientY);
-        const spawnX = Math.round(worldPt.x - 36);
-        const spawnY = Math.round(worldPt.y - 16);
+        const spawnX = Math.max(8, Math.round(worldPt.x - 36));
+        const spawnY = Math.max(8, Math.round(worldPt.y - 16));
         const def = getBlockDefinition(opcode);
         const initialInputs: Record<string, string | number> = {};
         for (const tok of def.tokens) {
@@ -599,6 +603,17 @@ export class BlockWorkspace {
           Object.keys(initialInputs).length > 0 ? initialInputs : undefined
         );
         this.graph.blocks[newBlk.id] = newBlk;
+
+        // Collapse unpinned palette cleanly before spawning/dragging so the canvas is unobstructed
+        if (this.paletteZoneEl && !this.palettePinned) {
+          this.paletteZoneEl.classList.remove('vx-panel-open');
+        }
+        if (
+          document.activeElement instanceof HTMLElement &&
+          this.paletteZoneEl?.contains(document.activeElement)
+        ) {
+          document.activeElement.blur();
+        }
 
         this.recompileAndRender(true);
         const spawnedEl = this.blockDomMap.get(newBlk.id);
@@ -649,6 +664,8 @@ export class BlockWorkspace {
    * 3. Right: Zero-Overhead JIT Compiled JS Output, Live Variable Watch & "Test Compile & Run"
    */
   public render(): void {
+    const wasPaletteOpen = Boolean(this.paletteZoneEl?.classList.contains('vx-panel-open'));
+    const wasInspectorOpen = Boolean(this.inspectorZoneEl?.classList.contains('vx-panel-open'));
     this.layout = this.computeLayout();
     this.blockDomMap.clear();
 
@@ -1096,11 +1113,20 @@ export class BlockWorkspace {
       </div>
     `;
 
+    this.bodyZoneEl = this.container.querySelector<HTMLElement>('.vx-bws-body');
     this.viewportEl = this.container.querySelector<HTMLElement>('#vx-bws-viewport');
     this.transformStageEl = this.container.querySelector<HTMLElement>('#vx-bws-stage');
     this.paletteZoneEl = this.container.querySelector<HTMLElement>('#vx-bws-palette-zone');
+    this.inspectorZoneEl = this.container.querySelector<HTMLElement>('.vx-bws-inspector');
     this.trashBannerEl = this.container.querySelector<HTMLElement>('#vx-bws-trash-banner');
     this.ghostLayerEl = this.container.querySelector<SVGSVGElement>('#vx-bws-ghost-svg');
+
+    if (wasPaletteOpen && this.paletteZoneEl && !this.activeDrag) {
+      this.paletteZoneEl.classList.add('vx-panel-open');
+    }
+    if (wasInspectorOpen && this.inspectorZoneEl && !this.activeDrag) {
+      this.inspectorZoneEl.classList.add('vx-panel-open');
+    }
 
     const blocksLayerEl = this.container.querySelector<HTMLElement>('#vx-bws-blocks-layer');
     if (blocksLayerEl) {
@@ -2102,10 +2128,46 @@ export class BlockWorkspace {
       startBlockWorldY: freshMetrics.worldY,
       currentWorldX: freshMetrics.worldX,
       currentWorldY: freshMetrics.worldY,
+      movedDistancePx: 0,
       candidate: null,
       overTrash: false,
       spawnedFromFlyout,
-      hasLeftPalette: !spawnedFromFlyout,
+      hasLeftPalette: !spawnedFromFlyout || !this.palettePinned,
+    };
+
+    // Collapse unpinned edge panels cleanly during block drag so canvas is 100% unobstructed
+    if (this.bodyZoneEl) {
+      this.bodyZoneEl.classList.add('vx-bws-dragging-active');
+    }
+    if (this.paletteZoneEl && !this.palettePinned) {
+      this.paletteZoneEl.classList.remove('vx-panel-open');
+    }
+    if (this.inspectorZoneEl && !this.inspectorPinned) {
+      this.inspectorZoneEl.classList.remove('vx-panel-open');
+    }
+
+    // Bind window-level pointer tracking so dragging out of the flyout or across iframes never drops events
+    if (this.windowDragCleanup) {
+      this.windowDragCleanup();
+      this.windowDragCleanup = null;
+    }
+    const onWinMove = (ev: PointerEvent) => {
+      if (this.activeDrag && ev.pointerId === this.activeDrag.pointerId) {
+        this.updateBlockPointerDrag(ev);
+      }
+    };
+    const onWinEnd = (ev: PointerEvent) => {
+      if (this.activeDrag && ev.pointerId === this.activeDrag.pointerId) {
+        this.endBlockPointerDrag(ev);
+      }
+    };
+    window.addEventListener('pointermove', onWinMove);
+    window.addEventListener('pointerup', onWinEnd);
+    window.addEventListener('pointercancel', onWinEnd);
+    this.windowDragCleanup = () => {
+      window.removeEventListener('pointermove', onWinMove);
+      window.removeEventListener('pointerup', onWinEnd);
+      window.removeEventListener('pointercancel', onWinEnd);
     };
 
     try {
@@ -2116,7 +2178,7 @@ export class BlockWorkspace {
   }
 
   /**
-   * Updates the dragged sub-stack position, checks whether the cursor is over the left Trash palette,
+   * Updates the dragged sub-stack position, checks whether the cursor is over the left Trash strip,
    * queries `findBestSnapCandidate` within `28px`, and renders the Ghost Silhouette preview.
    */
   private updateBlockPointerDrag(e: PointerEvent): void {
@@ -2124,8 +2186,12 @@ export class BlockWorkspace {
     if (!drag) return;
 
     const zoom = this.graph.zoom || 1;
-    const dxWorld = (e.clientX - drag.startClientX) / zoom;
-    const dyWorld = (e.clientY - drag.startClientY) / zoom;
+    const rawDx = e.clientX - drag.startClientX;
+    const rawDy = e.clientY - drag.startClientY;
+    drag.movedDistancePx = Math.max(drag.movedDistancePx, Math.hypot(rawDx, rawDy));
+
+    const dxWorld = rawDx / zoom;
+    const dyWorld = rawDy / zoom;
 
     drag.currentWorldX = Math.round(drag.startBlockWorldX + dxWorld);
     drag.currentWorldY = Math.round(drag.startBlockWorldY + dyWorld);
@@ -2142,24 +2208,24 @@ export class BlockWorkspace {
       }
     }
 
-    // Check if cursor is over the left Category Palette / Flyout (Trash Deletion Zone)
-    let cursorInsidePalette = false;
+    // Check Trash Deletion Zone: only the narrow 64px collapsed edge strip when unpinned (or full palette when pinned)
+    let cursorInsideTrashZone = false;
     if (this.paletteZoneEl) {
       const palRect = this.paletteZoneEl.getBoundingClientRect();
+      const trashRight = this.palettePinned ? palRect.right : palRect.left + 64;
       if (
         e.clientX >= palRect.left &&
-        e.clientX <= palRect.right &&
+        e.clientX <= trashRight &&
         e.clientY >= palRect.top &&
         e.clientY <= palRect.bottom
       ) {
-        cursorInsidePalette = true;
+        cursorInsideTrashZone = true;
       }
     }
-    if (!cursorInsidePalette) {
+    if (!cursorInsideTrashZone) {
       drag.hasLeftPalette = true;
     }
-    // Only treat the palette as a trash zone after a newly spawned flyout block has been dragged onto the canvas
-    const overTrash = cursorInsidePalette && drag.hasLeftPalette;
+    const overTrash = cursorInsideTrashZone && drag.hasLeftPalette && drag.movedDistancePx >= 8;
     drag.overTrash = overTrash;
     if (this.trashBannerEl) {
       this.trashBannerEl.classList.toggle('active', overTrash);
@@ -2185,12 +2251,20 @@ export class BlockWorkspace {
   }
 
   /**
-   * Completes a pointer drag: either deletes the subtree if dropped over the palette trash zone,
+   * Completes a pointer drag: either deletes the subtree if dropped over the left Trash strip,
    * snaps it into `drag.candidate` via `applySnapCandidate`, or leaves it at `(currentWorldX, currentWorldY)`.
    */
   private endBlockPointerDrag(e: PointerEvent): void {
     const drag = this.activeDrag;
     if (!drag) return;
+
+    if (this.windowDragCleanup) {
+      this.windowDragCleanup();
+      this.windowDragCleanup = null;
+    }
+    if (this.bodyZoneEl) {
+      this.bodyZoneEl.classList.remove('vx-bws-dragging-active');
+    }
 
     try {
       this.viewportEl?.releasePointerCapture(e.pointerId);
@@ -2215,12 +2289,13 @@ export class BlockWorkspace {
         this.lastExecutionNotice = `Snapped [${getBlockDefinition(rootBlk.opcode).opcode}] -> ${
           drag.candidate.kind
         }${drag.candidate.socketName ? ` (${drag.candidate.socketName})` : ''}.`;
-      } else if (drag.spawnedFromFlyout && !drag.hasLeftPalette) {
-        // Click-to-add from flyout: place cleanly in the visible workspace instead of trashing or clipping off-left
+      } else if (drag.spawnedFromFlyout && drag.movedDistancePx < 8) {
+        // Click-to-add from flyout: place cleanly in the visible workspace clear of the palette
         const zoom = this.graph.zoom || 1;
         const rootCount = Math.max(0, this.layout.rootOrder.length - 1);
         const offset = (rootCount % 6) * 26;
-        const visibleOriginX = Math.max(24, Math.round((48 - this.graph.panX) / zoom));
+        const safeLeftPx = this.palettePinned ? 360 : 72;
+        const visibleOriginX = Math.max(24, Math.round((safeLeftPx - this.graph.panX) / zoom));
         const visibleOriginY = Math.max(24, Math.round((56 - this.graph.panY) / zoom));
         rootBlk.x = visibleOriginX + offset;
         rootBlk.y = visibleOriginY + offset;
